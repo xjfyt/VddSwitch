@@ -139,11 +139,10 @@ fn run_agent(mut backend: Backend, config: Config, dir: &Path) -> Result<()> {
             Ok(())
         })();
         let error = result.err().map(|error| format!("{error:#}"));
-        if let Some(error) = error
-            .as_ref()
-            .filter(|error| last_error.as_ref() != Some(error))
+        if error != last_error
+            && let Some(message) = &error
         {
-            eprintln!("VddSwitch: {error}");
+            eprintln!("VddSwitch: {message}");
         }
         if error.is_some() {
             // After an IPC or display error, require fresh evidence for switching.
