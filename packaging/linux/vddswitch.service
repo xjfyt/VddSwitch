@@ -1,0 +1,5 @@
+[Unit]
+Description=VddSwitch graphical-session display agent
+
+[Service]
+ExecStart=%h/.local/bin/VddSwitch run

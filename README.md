@@ -7,7 +7,7 @@
 > **维护提示** — 支持范围、上手步骤或构建产物变化时更新
 > **最后验证** — 2026-12-03
 
-VddSwitch 为 Windows 提供按需启用的 MttVDD 虚拟显示器。实体屏或远程软件已经提供可用画面时，服务让出 MttVDD。没有接替画面时，服务恢复它。
+VddSwitch 在实体屏或远程软件提供可用画面时让出备用虚拟屏，画面消失后恢复备用屏。Windows 使用 MttVDD 和 GPUI 设置界面。macOS 和 Linux Sway 提供命令行预览与后台运行方式。
 
 ## 一、快速开始
 
@@ -31,7 +31,9 @@ Windows 11 x64 是本项目的实机验证环境。VddSwitch 需要一个已安�
 - [安装和验证](docs/02-getting-started/01-install-and-verify.md)
 - [设置与远程显示](docs/03-config/01-display-settings.md)
 - [构建与发布](docs/06-build/01-build-and-release.md)
+- [平台兼容性与预览](docs/06-build/02-platform-compatibility.md)
+- [macOS 和 Linux 预览使用说明](docs/02-getting-started/02-session-agent.md)
 
-## 四、第三方资源
+## 四、开源协议与第三方资源
 
-界面使用 [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui)。发行 ZIP 附带依赖许可资料。MiWork 图标沿用其原有权利归属。显示驱动由 [Virtual Display Driver 上游项目](https://github.com/VirtualDrivers/Virtual-Display-Driver)提供。
+VddSwitch 的原创代码和文档采用 [MIT 协议](LICENSE)。构建包包含项目协议、运行时依赖声明及随依赖发布的许可文件。MiWork 图标及品牌标识保留原权利。界面使用 [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui)，MttVDD 下载和许可由 [Virtual Display Driver 上游项目](https://github.com/VirtualDrivers/Virtual-Display-Driver)提供。

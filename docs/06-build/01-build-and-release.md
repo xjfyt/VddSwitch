@@ -32,6 +32,8 @@ python scripts/package-release.py target/release/VddSwitch.exe dist
 2. 在确认提交后创建并推送 `v<版本>` 标签。
 3. 核对 Windows 构建与发布任务均成功，再确认 Releases 已包含 `VddSwitch.exe`、`VddSwitch-Windows-x64.zip` 和 `SHA256SUMS.txt`。
 
+从包含 MIT 协议的提交构建时，`--license` 会输出项目协议。ZIP 和预览压缩包内包含 `LICENSE`、`THIRD-PARTY.txt` 和运行时依赖的许可文件。对于未附许可正文的依赖，构建使用 `packaging/licenses/` 中已核对的许可文件及出处。升级依赖后若打包提示缺少许可文件，核对对应上游版本后补齐。分发程序时使用含许可资料的压缩包。
+
 ## 三、自动化验证边界
 
-CI 检查代码和发布产物。真实 UU、RDP 和合盖切换的验证结果记录在对应发行说明。
+CI 检查代码和发布产物。真实 UU、RDP 和合盖切换的验证结果记录在对应发行说明。其他构建目标、测试范围和 ARM64 下载入口见[平台兼容性与预览](02-platform-compatibility.md)。
