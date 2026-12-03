@@ -1,5 +1,4 @@
-#![windows_subsystem = "windows"]
-
+#[path = "agent.rs"]
 mod agent;
 
 use anyhow::{Context as _, Result, ensure};
@@ -817,7 +816,7 @@ impl Render for Dashboard {
     }
 }
 
-fn main() {
+pub fn run() {
     if let Some(code) = agent::command_line() {
         std::process::exit(code);
     }

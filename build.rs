@@ -1,4 +1,10 @@
 fn main() {
+    #[cfg(windows)]
+    embed_windows_resources();
+}
+
+#[cfg(windows)]
+fn embed_windows_resources() {
     for path in ["VddSwitch.rc", "VddSwitch.manifest", "MiWork.ico"] {
         println!("cargo:rerun-if-changed={path}");
     }

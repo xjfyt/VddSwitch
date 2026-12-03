@@ -1,7 +1,7 @@
 # 项目概览
 
 > **对应代码**
-> - `src/main.rs` — GPUI 设置界面
+> - `src/windows_app.rs` — GPUI 设置界面
 > - `src/runtime.rs` — Windows 服务、会话探测和设备切换
 >
 > **维护提示** — 支持范围或界面与服务的职责变化时更新

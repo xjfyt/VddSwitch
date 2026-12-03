@@ -1,0 +1,100 @@
+name: Platform compatibility
+
+"on":
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  policy:
+    name: Switching policy (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2022, target: x86_64-pc-windows-msvc }
+          - { runner: windows-11-arm, target: aarch64-pc-windows-msvc }
+          - { runner: macos-15-intel, target: x86_64-apple-darwin }
+          - { runner: macos-15, target: aarch64-apple-darwin }
+          - { runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify native toolchain
+        shell: bash
+        run: |
+          rustup set default-host "${{ matrix.target }}"
+          rustc -vV | grep -Fx "host: ${{ matrix.target }}"
+
+      - name: Test the shared switching policy
+        run: cargo test --locked --no-default-features --lib --target ${{ matrix.target }}
+
+  windows-arm64:
+    name: Build and smoke test Windows ARM64 preview
+    runs-on: windows-11-arm
+    timeout-minutes: 35
+    env:
+      CARGO_BUILD_TARGET: aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Find Windows SDK shader compiler
+        shell: pwsh
+        run: |
+          $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+          $fxc = Get-ChildItem -LiteralPath $sdk -Directory |
+            Where-Object Name -Match '^\d+\.\d+\.\d+\.\d+$' |
+            Sort-Object { [version]$_.Name } -Descending |
+            ForEach-Object {
+              foreach ($arch in 'arm64', 'x64', 'x86') {
+                Get-Item -LiteralPath (Join-Path $_.FullName "$arch\fxc.exe") -ErrorAction SilentlyContinue
+              }
+            } |
+            Select-Object -First 1
+          if (-not $fxc) { throw 'Windows SDK fxc.exe is missing.' }
+          "GPUI_FXC_PATH=$($fxc.FullName)" >> $env:GITHUB_ENV
+
+      - name: Select native toolchain
+        run: rustup set default-host $env:CARGO_BUILD_TARGET
+
+      - name: Build Windows ARM64 executable
+        run: cargo build --locked --release --bin VddSwitch
+
+      - name: Verify executable architecture and launch
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD "target/$env:CARGO_BUILD_TARGET/release/VddSwitch.exe"
+          $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($exe))
+          try {
+            $reader.BaseStream.Position = 0x3c
+            $reader.BaseStream.Position = $reader.ReadInt32()
+            if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0xaa64) {
+              throw 'Expected an ARM64 PE executable.'
+            }
+          } finally {
+            $reader.Dispose()
+          }
+          $process = Start-Process -FilePath $exe -ArgumentList '--version' -WindowStyle Hidden -PassThru
+          if (-not $process.WaitForExit(30000)) {
+            $process.Kill()
+            throw 'VddSwitch --version timed out.'
+          }
+          if ($process.ExitCode -ne 0) { throw "VddSwitch exited with $($process.ExitCode)." }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: VddSwitch-Windows-ARM64-preview
+          path: target/aarch64-pc-windows-msvc/release/VddSwitch.exe
+          if-no-files-found: error

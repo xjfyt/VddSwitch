@@ -34,4 +34,4 @@ python scripts/package-release.py target/release/VddSwitch.exe dist
 
 ## 三、自动化验证边界
 
-CI 检查代码和发布产物。真实 UU、RDP 和合盖切换的验证结果记录在对应发行说明。
+CI 检查代码和发布产物。真实 UU、RDP 和合盖切换的验证结果记录在对应发行说明。其他构建目标、测试范围和 ARM64 下载入口见[平台兼容性与预览](02-platform-compatibility.md)。

@@ -31,6 +31,7 @@ Windows 11 x64 是本项目的实机验证环境。VddSwitch 需要一个已安�
 - [安装和验证](docs/02-getting-started/01-install-and-verify.md)
 - [设置与远程显示](docs/03-config/01-display-settings.md)
 - [构建与发布](docs/06-build/01-build-and-release.md)
+- [平台兼容性与预览](docs/06-build/02-platform-compatibility.md)
 
 ## 四、第三方资源
 

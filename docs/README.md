@@ -15,6 +15,7 @@
 | 找到主要代码入口 | [显示切换与服务](04-modules/01-display-service.md) |
 | 排查现场问题 | [故障排查](05-maintenance/01-troubleshooting.md) |
 | 从源码构建或发布 GitHub 版本 | [构建与发布](06-build/01-build-and-release.md) |
+| 查询 Windows ARM64 预览和 macOS、Linux 支持进度 | [平台兼容性与预览](06-build/02-platform-compatibility.md) |
 | 核对已有版本 | [版本记录](08-progress/01-release-index.md) |
 
 ## 二、维护文档
