@@ -21,6 +21,13 @@ TARGETS = (
     "x86_64-unknown-linux-gnu",
     "aarch64-unknown-linux-gnu",
 )
+LYON_LICENSE_VERSIONS = {
+    "lyon-1.0.19",
+    "lyon_algorithms-1.0.22",
+    "lyon_geom-1.0.20",
+    "lyon_path-1.0.19",
+    "lyon_tessellation-1.0.23",
+}
 
 
 def cargo(*args: str) -> str:
@@ -44,6 +51,13 @@ def license_files(package: dict) -> list[Path]:
         path = root / declared
         if path.is_file():
             files.add(path)
+    if not files:
+        key = f"{package['name']}-{package['version']}"
+        folder = ROOT / "packaging/licenses" / ("lyon" if key in LYON_LICENSE_VERSIONS else key)
+        if folder.is_dir():
+            files.update(path for path in folder.iterdir() if path.is_file())
+        if not files:
+            raise RuntimeError(f"{key} has no packaged license files; verify the upstream license and add it to packaging/licenses")
     return sorted(files)
 
 
