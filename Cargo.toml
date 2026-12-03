@@ -2,7 +2,7 @@
 name = "vdd-switch"
 version = "0.1.0"
 rust-version = "1.96"
-description = "Keep one usable display on Windows with an automatic MttVDD fallback."
+description = "Keep one usable display with an automatic fallback."
 repository = "https://github.com/xjfyt/VddSwitch"
 edition = "2024"
 autobins = false
@@ -28,6 +28,9 @@ windows-sys = { version = "0.61", features = ["Win32_Devices_DeviceAndDriverInst
 
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"
+
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = "1"
 
 [profile.release]
 strip = "debuginfo"

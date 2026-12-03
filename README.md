@@ -7,7 +7,7 @@
 > **维护提示** — 支持范围、上手步骤或构建产物变化时更新
 > **最后验证** — 2026-12-03
 
-VddSwitch 为 Windows 提供按需启用的 MttVDD 虚拟显示器。实体屏或远程软件已经提供可用画面时，服务让出 MttVDD。没有接替画面时，服务恢复它。
+VddSwitch 在实体屏或远程软件提供可用画面时让出备用虚拟屏，画面消失后恢复备用屏。Windows 使用 MttVDD 和 GPUI 设置界面。macOS 和 Linux Sway 提供命令行预览与后台运行方式。
 
 ## 一、快速开始
 
@@ -32,6 +32,7 @@ Windows 11 x64 是本项目的实机验证环境。VddSwitch 需要一个已安�
 - [设置与远程显示](docs/03-config/01-display-settings.md)
 - [构建与发布](docs/06-build/01-build-and-release.md)
 - [平台兼容性与预览](docs/06-build/02-platform-compatibility.md)
+- [macOS 和 Linux 预览使用说明](docs/02-getting-started/02-session-agent.md)
 
 ## 四、第三方资源
 

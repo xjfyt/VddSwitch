@@ -11,6 +11,7 @@
 | --- | --- |
 | 了解工作原理和支持范围 | [项目概览](01-overview/01-overview.md) |
 | 在新机器上安装或验证 | [安装和验证](02-getting-started/01-install-and-verify.md) |
+| 设置 macOS 或 Linux Sway 的预览版 | [图形会话后台运行](02-getting-started/02-session-agent.md) |
 | 设置屏幕切换、UU、RDP 或笔记本 | [设置与远程显示](03-config/01-display-settings.md) |
 | 找到主要代码入口 | [显示切换与服务](04-modules/01-display-service.md) |
 | 排查现场问题 | [故障排查](05-maintenance/01-troubleshooting.md) |

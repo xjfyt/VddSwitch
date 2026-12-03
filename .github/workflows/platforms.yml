@@ -98,3 +98,57 @@ jobs:
           name: VddSwitch-Windows-ARM64-preview
           path: target/aarch64-pc-windows-msvc/release/VddSwitch.exe
           if-no-files-found: error
+
+  session-agent:
+    name: Build and test the graphical-session agent (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15-intel, target: x86_64-apple-darwin }
+          - { runner: macos-15, target: aarch64-apple-darwin }
+          - { runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select native Rust toolchain
+        run: |
+          rustup set default-host "${{ matrix.target }}"
+          rustc -vV | grep -Fx "host: ${{ matrix.target }}"
+
+      - name: Test and build the agent
+        run: |
+          cargo test --locked --bin VddSwitch --target "${{ matrix.target }}"
+          cargo build --locked --release --bin VddSwitch --target "${{ matrix.target }}"
+
+      - name: Install Sway for the Linux integration test
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends sway jq
+
+      - name: Exercise automatic display switching on Sway
+        if: runner.os == 'Linux'
+        run: bash scripts/test-sway.sh "target/${{ matrix.target }}/release/VddSwitch"
+
+      - name: Create and remove a temporary macOS display
+        if: runner.os == 'macOS'
+        run: |
+          "target/${{ matrix.target }}/release/VddSwitch" status
+          "target/${{ matrix.target }}/release/VddSwitch" test-display
+
+      - name: Package the preview archive
+        run: |
+          mkdir -p dist
+          tar -C "target/${{ matrix.target }}/release" -czf "dist/VddSwitch-${{ matrix.target }}-preview.tar.gz" VddSwitch
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: VddSwitch-${{ matrix.target }}-preview
+          path: dist/*.tar.gz
+          if-no-files-found: error
