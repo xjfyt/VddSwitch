@@ -17,7 +17,7 @@
 ./VddSwitch status
 ```
 
-编辑 `init-config` 打印的 `settings.json`。把 `mode` 改为 `auto` 后，执行 `./VddSwitch run`。设置在进程启动时读取。
+编辑 `init-config` 打印的 `settings.json`，把 `mode` 改为 `auto`。Linux 需先完成第三节的无头屏配置。配置完成后运行 `./VddSwitch run`。设置在进程启动时读取。
 
 | 设置 | 用途 |
 | --- | --- |
@@ -43,9 +43,10 @@ plist="$HOME/Library/LaunchAgents/io.github.xjfyt.vddswitch.plist"
 plutil -create xml1 "$plist"
 plutil -insert Label -string io.github.xjfyt.vddswitch "$plist"
 plutil -insert ProgramArguments -array "$plist"
-plutil -insert ProgramArguments.0 -string "$HOME/.local/bin/VddSwitch" "$plist"
-plutil -insert ProgramArguments.1 -string run "$plist"
+plutil -insert ProgramArguments -string "$HOME/.local/bin/VddSwitch" -append "$plist"
+plutil -insert ProgramArguments -string run -append "$plist"
 plutil -insert RunAtLoad -bool YES "$plist"
+plutil -lint "$plist"
 launchctl bootstrap "gui/$(id -u)" "$plist"
 ```
 

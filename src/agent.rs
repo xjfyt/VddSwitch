@@ -39,6 +39,7 @@ fn run(args: Vec<String>) -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&probe?)?);
         }
         [command] if command == "--version" => println!("VddSwitch {}", env!("CARGO_PKG_VERSION")),
+        [command] if command == "--license" => print!("{}", vdd_switch::LICENSE),
         [command] if command == "--driver-status" => {
             let device = display::Vdd::locate()?;
             let enabled = device.enabled()?;

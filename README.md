@@ -34,6 +34,6 @@ Windows 11 x64 是本项目的实机验证环境。VddSwitch 需要一个已安�
 - [平台兼容性与预览](docs/06-build/02-platform-compatibility.md)
 - [macOS 和 Linux 预览使用说明](docs/02-getting-started/02-session-agent.md)
 
-## 四、第三方资源
+## 四、开源协议与第三方资源
 
-界面使用 [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui)。发行 ZIP 附带依赖许可资料。MiWork 图标沿用其原有权利归属。显示驱动由 [Virtual Display Driver 上游项目](https://github.com/VirtualDrivers/Virtual-Display-Driver)提供。
+VddSwitch 的原创代码和文档采用 [MIT 协议](LICENSE)。构建包包含项目协议、运行时依赖声明及随依赖发布的许可文件。MiWork 图标及品牌标识保留原权利。界面使用 [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui)，MttVDD 下载和许可由 [Virtual Display Driver 上游项目](https://github.com/VirtualDrivers/Virtual-Display-Driver)提供。

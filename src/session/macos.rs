@@ -29,6 +29,22 @@ unsafe extern "C" {
 
 pub struct MacDisplay;
 
+fn online_displays() -> Result<Vec<DisplayInfo>> {
+    let mut displays = [DisplayInfo::default(); 64];
+    let mut count = 0;
+    // The bridge initializes up to count entries; its struct uses six uint32_t fields.
+    let result =
+        unsafe { vdd_mac_outputs(displays.as_mut_ptr(), displays.len() as u32, &mut count) };
+    ensure!(
+        result == 0,
+        "CoreGraphics display query failed ({result}); use the logged-in graphical session"
+    );
+    Ok(displays
+        .get(..count as usize)
+        .ok_or_else(|| anyhow::anyhow!("Invalid CoreGraphics display count"))?
+        .to_vec())
+}
+
 impl MacDisplay {
     pub fn connect() -> Result<Self> {
         Ok(Self)
@@ -39,19 +55,9 @@ impl MacDisplay {
     }
 
     pub fn outputs(&self, config: &Config) -> Result<Vec<Output>> {
-        let mut displays = [DisplayInfo::default(); 64];
-        let mut count = 0;
-        // The bridge initializes up to count entries; its struct uses six uint32_t fields.
-        let result =
-            unsafe { vdd_mac_outputs(displays.as_mut_ptr(), displays.len() as u32, &mut count) };
-        ensure!(
-            result == 0,
-            "CoreGraphics display query failed ({result}); use the logged-in graphical session"
-        );
-        let displays = &displays[..count as usize];
         let owned_id = unsafe { vdd_mac_owned_id() };
-        Ok(displays
-            .iter()
+        Ok(online_displays()?
+            .into_iter()
             .map(|display| {
                 let key = format!(
                     "{:08x}:{:08x}:{:08x}",
@@ -106,15 +112,16 @@ impl MacDisplay {
     pub fn test_display(&mut self) -> Result<()> {
         let config = Config::default();
         self.set_fallback(&config, &[], true)?;
-        let created = self.wait_for_fallback(&config, true);
+        let display = unsafe { vdd_mac_owned_id() };
+        let created = self.wait_for_display(display, true);
         self.set_fallback(&config, &[], false)?;
         created?;
-        self.wait_for_fallback(&config, false)
+        self.wait_for_display(display, false)
     }
 
-    fn wait_for_fallback(&self, config: &Config, present: bool) -> Result<()> {
+    fn wait_for_display(&self, id: u32, present: bool) -> Result<()> {
         for _ in 0..20 {
-            if self.outputs(config)?.iter().any(|output| output.fallback) == present {
+            if online_displays()?.iter().any(|display| display.id == id) == present {
                 return Ok(());
             }
             self.wait(Duration::from_millis(150))?;

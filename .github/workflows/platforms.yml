@@ -93,10 +93,13 @@ jobs:
           }
           if ($process.ExitCode -ne 0) { throw "VddSwitch exited with $($process.ExitCode)." }
 
+      - name: Package executable and licenses
+        run: python scripts/package-release.py "target/$env:CARGO_BUILD_TARGET/release/VddSwitch.exe" dist --target $env:CARGO_BUILD_TARGET
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: VddSwitch-Windows-ARM64-preview
-          path: target/aarch64-pc-windows-msvc/release/VddSwitch.exe
+          path: dist/
           if-no-files-found: error
 
   session-agent:
@@ -125,6 +128,7 @@ jobs:
         run: |
           cargo test --locked --bin VddSwitch --target "${{ matrix.target }}"
           cargo build --locked --release --bin VddSwitch --target "${{ matrix.target }}"
+          "target/${{ matrix.target }}/release/VddSwitch" --license | grep -Fx 'MIT License'
 
       - name: Install Sway for the Linux integration test
         if: runner.os == 'Linux'
@@ -144,11 +148,10 @@ jobs:
 
       - name: Package the preview archive
         run: |
-          mkdir -p dist
-          tar -C "target/${{ matrix.target }}/release" -czf "dist/VddSwitch-${{ matrix.target }}-preview.tar.gz" VddSwitch
+          python3 scripts/package-release.py "target/${{ matrix.target }}/release/VddSwitch" dist --target "${{ matrix.target }}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: VddSwitch-${{ matrix.target }}-preview
-          path: dist/*.tar.gz
+          path: dist/
           if-no-files-found: error

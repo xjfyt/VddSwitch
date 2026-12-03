@@ -21,6 +21,7 @@ pub struct Sway {
 #[derive(Deserialize)]
 struct SwayOutput {
     name: String,
+    #[serde(default)]
     active: bool,
     power: Option<bool>,
     dpms: Option<bool>,
@@ -221,5 +222,14 @@ mod tests {
         assert_eq!(output.signal, Signal::Off);
         assert!(output.fallback);
         assert!(!output.remote);
+    }
+
+    #[test]
+    fn sway_non_desktop_output_can_omit_active_and_power() {
+        let output: SwayOutput =
+            serde_json::from_str(r#"{"name":"DP-2","type":"output","non_desktop":true}"#).unwrap();
+        let output = output.output(&Config::default());
+        assert!(output.system_placeholder);
+        assert_eq!(output.signal, Signal::Off);
     }
 }

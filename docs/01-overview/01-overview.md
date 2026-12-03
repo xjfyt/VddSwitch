@@ -7,9 +7,9 @@
 > **维护提示** — 支持范围或界面与服务的职责变化时更新
 > **最后验证** — 2026-12-03
 
-VddSwitch 适合实体显示器和远程客户端交替使用的 Windows 电脑。它将已安装的 MttVDD 用作兜底画面，并在其他显示输出可用时让出它。
+VddSwitch 在实体屏与远程客户端交替使用时管理备用显示输出。Windows 通过已安装的 MttVDD 和系统服务运行。macOS 与 Linux Sway 提供命令行预览，设置及后台运行方式见[图形会话后台运行](../02-getting-started/02-session-agent.md)。
 
-## 一、运行组成
+## 一、Windows 运行组成
 
 设置界面和后台服务共用 `VddSwitch.exe`。注册服务后，Windows 在受保护的 Program Files 目录里运行同一份程序，使用独立的服务进程持续检测。
 

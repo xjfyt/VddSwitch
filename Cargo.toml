@@ -4,6 +4,7 @@ version = "0.1.0"
 rust-version = "1.96"
 description = "Keep one usable display with an automatic fallback."
 repository = "https://github.com/xjfyt/VddSwitch"
+license = "MIT"
 edition = "2024"
 autobins = false
 

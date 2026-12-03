@@ -2,6 +2,7 @@
 use std::{ffi::OsStr, os::windows::ffi::OsStrExt};
 
 pub mod config;
+pub const LICENSE: &str = include_str!("../LICENSE");
 #[cfg(windows)]
 pub mod display;
 #[cfg(windows)]

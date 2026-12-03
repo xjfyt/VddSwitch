@@ -163,7 +163,7 @@ pub fn run() -> Result<()> {
     match (command.to_str(), path) {
         (Some("--help" | "-h"), None) => {
             println!(
-                "VddSwitch {}\n\n  run [settings.json]      Run the switching agent\n  status [settings.json]   List session outputs as JSON\n  init-config [path]       Create a settings file\n  --version                Print the version",
+                "VddSwitch {}\n\n  run [settings.json]      Run the switching agent\n  status [settings.json]   List session outputs as JSON\n  init-config [path]       Create a settings file\n  --version                Print the version\n  --license                Print the project license",
                 env!("CARGO_PKG_VERSION")
             );
             #[cfg(target_os = "linux")]
@@ -174,6 +174,7 @@ pub fn run() -> Result<()> {
             );
         }
         (Some("--version"), None) => println!("VddSwitch {}", env!("CARGO_PKG_VERSION")),
+        (Some("--license"), None) => print!("{}", vdd_switch::LICENSE),
         #[cfg(target_os = "linux")]
         (Some("provision"), None) => println!("{}", Backend::connect()?.provision()?),
         #[cfg(target_os = "macos")]

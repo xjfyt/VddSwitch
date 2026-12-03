@@ -5,6 +5,7 @@ fn main() {
     if std::env::var_os("CARGO_FEATURE_GUI").is_some() {
         let bridge = "src/session/macos_display.m";
         println!("cargo:rerun-if-changed={bridge}");
+        println!("cargo:rustc-link-lib=framework=CoreFoundation");
         println!("cargo:rustc-link-lib=framework=CoreGraphics");
         println!("cargo:rustc-link-lib=framework=Foundation");
         cc::Build::new()
