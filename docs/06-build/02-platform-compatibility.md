@@ -7,7 +7,7 @@
 > - `.github/workflows/platforms.yml` — 策略测试、平台预览构建和显示集成测试
 >
 > **维护提示** — CI 目标、显示后端或实机验证状态变化时更新
-> **最后验证** — 2026-12-03
+> **最后验证** — 2026-12-15
 
 ## 一、支持范围
 
@@ -23,7 +23,7 @@
 
 在 [Platform compatibility 工作流](https://github.com/xjfyt/VddSwitch/actions/workflows/platforms.yml) 中打开成功的运行，下载 `VddSwitch-Windows-ARM64-preview`。解压后得到原生 `VddSwitch.exe`。现有 Windows x64 的 Releases 继续按[正式流程](01-build-and-release.md)打包。
 
-ARM64 实机需要安装兼容且已签名的 ARM64 MttVDD 驱动。上游提供 ARM64 包，同时有驱动签名安装失败的报告。驱动经 Windows 正常加载后，可先使用「仅观察」验证实体屏和虚拟设备，再测自动切换以及 UU、RDP 接管。 [上游驱动发布](https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/25.7.23) · [ARM64 安装问题](https://github.com/VirtualDrivers/Virtual-Display-Driver/issues/465)
+ARM64 预览版内置对应架构的 MttVDD 驱动，点击「一键安装并启用」即可安装。上游有 ARM64 驱动签名安装失败的报告。驱动经 Windows 正常加载后，可先使用「仅观察」验证实体屏和虚拟设备，再测自动切换以及 UU、RDP 接管。 [上游驱动发布](https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/25.7.23) · [ARM64 安装问题](https://github.com/VirtualDrivers/Virtual-Display-Driver/issues/465)
 
 ## 三、macOS 与 Linux 后端
 

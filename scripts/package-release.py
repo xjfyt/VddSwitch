@@ -71,7 +71,19 @@ def bundle_entries(executable: Path, target: str) -> dict[str, Path | bytes]:
 
     notices = ["VddSwitch third-party notices", "", f"Runtime dependencies for {target}.", ""]
     if windows:
+        driver = ROOT / "packaging/mttvdd"
+        arch = "x64" if target == WINDOWS_X64 else "arm64"
+        binary = executable.read_bytes()
+        for name in ("MttVDD.inf", "MttVDD.dll", "mttvdd.cat", "vdd_settings.xml"):
+            payload = (driver / arch / name).read_bytes()
+            if not payload or payload not in binary:
+                raise RuntimeError(f"Missing embedded {arch} driver file: {name}")
+        entries["licenses/MttVDD/LICENSE"] = driver / "LICENSE"
         notices += [
+            f"Virtual Display Driver 25.7.23 ({arch}) — MIT",
+            "  https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/25.7.23",
+            "  licenses/MttVDD/LICENSE",
+            "",
             "Windows icon: MiWork.ico. The MiWork icon and branding retain their original rights.",
             "The project MIT license does not extend to the icon or branding.",
             "",

@@ -50,6 +50,7 @@ use crate::{
 const MARKER: &str = "owner.txt";
 const MARKER_VALUE: &str = "VddSwitch Service 1\n";
 const UNREADABLE_CONSOLE_CODE: u32 = 56;
+const HEADLESS_CONSOLE_CODE: u32 = 57;
 
 struct OwnedHandle(HANDLE);
 
@@ -64,6 +65,9 @@ impl Drop for OwnedHandle {
 }
 
 pub fn probe_code(sample: Observation) -> i32 {
+    if sample.empty_desktop {
+        return HEADLESS_CONSOLE_CODE as i32;
+    }
     if !sample.console_readable && sample.remote.is_none() {
         return UNREADABLE_CONSOLE_CODE as i32;
     }
@@ -83,6 +87,9 @@ pub fn probe_code(sample: Observation) -> i32 {
 }
 
 fn probe_result(code: u32) -> Result<Observation> {
+    if code == HEADLESS_CONSOLE_CODE {
+        return Ok(Observation::headless());
+    }
     if code == UNREADABLE_CONSOLE_CODE {
         return Ok(Observation::unavailable());
     }
@@ -103,6 +110,7 @@ fn probe_result(code: u32) -> Result<Observation> {
         signal,
         remote,
         console_readable: true,
+        empty_desktop: false,
     })
 }
 
@@ -416,7 +424,7 @@ fn wait_for_sample(
     false
 }
 
-fn check_plain(path: &Path) -> Result<()> {
+pub(crate) fn check_plain(path: &Path) -> Result<()> {
     let metadata = fs::symlink_metadata(path)?;
     ensure!(
         metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
@@ -433,7 +441,7 @@ fn ensure_owned(root: &Path) -> Result<()> {
         fs::read_to_string(root.join(MARKER))? == MARKER_VALUE,
         "Existing Program Files folder belongs to another installation"
     );
-    for name in [AGENT, CONFIG, STATE] {
+    for name in [AGENT, CONFIG, STATE, "setup.lock"] {
         let file = root.join(name);
         if file.exists() {
             check_plain(&file)?;
@@ -471,20 +479,58 @@ fn open_owned(manager: &ServiceManager, root: &Path, access: ServiceAccess) -> R
     Ok(service)
 }
 
-pub fn register(settings: Settings) -> Result<()> {
-    Vdd::locate()?.enabled()?;
+fn prepare_install_dir() -> Result<std::path::PathBuf> {
     let root = install_dir()?;
-    let manager = manager(ServiceManagerAccess::CONNECT | ServiceManagerAccess::CREATE_SERVICE)?;
-    ensure!(
-        service_state()?.is_none(),
-        "The service is already installed"
-    );
     if root.exists() {
         ensure_owned(&root)?;
     } else {
         fs::create_dir(&root).context("Create protected service folder in Program Files")?;
         fs::write(root.join(MARKER), MARKER_VALUE)?;
     }
+    Ok(root)
+}
+
+pub fn setup(settings: Settings) -> Result<()> {
+    let settings = settings.validate()?;
+    let root = prepare_install_dir()?;
+    let lock = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join("setup.lock"))?;
+    lock.try_lock()
+        .context("已有安装任务正在运行，请稍后重试")?;
+    let installed = service_state()?.is_some();
+    if installed {
+        open_owned(
+            &manager(ServiceManagerAccess::CONNECT)?,
+            &root,
+            ServiceAccess::QUERY_STATUS,
+        )?;
+    }
+    crate::driver::ensure_installed(&root)?;
+    if installed {
+        save(settings)?;
+        change_service("start")?;
+    } else {
+        register(settings)?;
+    }
+    let service = open_owned(
+        &manager(ServiceManagerAccess::CONNECT)?,
+        &root,
+        ServiceAccess::QUERY_STATUS,
+    )?;
+    wait_for_state(&service, ServiceState::Running)
+}
+
+pub fn register(settings: Settings) -> Result<()> {
+    Vdd::locate()?.enabled()?;
+    let manager = manager(ServiceManagerAccess::CONNECT | ServiceManagerAccess::CREATE_SERVICE)?;
+    ensure!(
+        service_state()?.is_none(),
+        "The service is already installed"
+    );
+    let root = prepare_install_dir()?;
     let source = std::env::current_exe()?;
     let executable = root.join(AGENT);
     if source != executable {
@@ -713,4 +759,40 @@ pub fn change_service(command: &str) -> Result<()> {
         service.delete()?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::display::Probe;
+
+    #[test]
+    fn empty_desktop_survives_console_probe_transport() {
+        let mut probe = Probe {
+            signal: Signal::Off,
+            remote: None,
+            monitors: vec![],
+        };
+        let sample = probe_result(probe_code(probe.observation()) as u32).unwrap();
+        assert_eq!(sample, Observation::headless());
+        let settings = Settings {
+            mode: Mode::Auto,
+            ..Settings::default()
+        };
+        let mut controller = Controller::default();
+        let now = Instant::now();
+        assert_eq!(controller.request(settings, sample, now), Some(true));
+        probe.remote = Some(RemoteOutput::Uu);
+        let remote = probe_result(probe_code(probe.observation()) as u32).unwrap();
+        assert!(!remote.empty_desktop);
+        assert_eq!(controller.request(settings, remote, now), None);
+        assert_eq!(
+            controller.request(settings, remote, now + Duration::from_secs(2)),
+            Some(false)
+        );
+        assert_eq!(
+            controller.request(settings, sample, now + Duration::from_secs(3)),
+            Some(true)
+        );
+    }
 }

@@ -39,7 +39,11 @@ fn run(args: Vec<String>) -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&probe?)?);
         }
         [command] if command == "--version" => println!("VddSwitch {}", env!("CARGO_PKG_VERSION")),
-        [command] if command == "--license" => print!("{}", vdd_switch::LICENSE),
+        [command] if command == "--license" => print!(
+            "{}\nVirtual Display Driver\n{}",
+            vdd_switch::LICENSE,
+            include_str!("../packaging/mttvdd/LICENSE")
+        ),
         [command] if command == "--driver-status" => {
             let device = display::Vdd::locate()?;
             let enabled = device.enabled()?;
@@ -53,6 +57,7 @@ fn run(args: Vec<String>) -> Result<()> {
         }
         [flag, command, settings @ ..] if flag == "--admin" || flag == "--admin-ui" => {
             match command.as_str() {
+                "setup" => runtime::setup(Settings::from_args(settings)?)?,
                 "register" => runtime::register(Settings::from_args(settings)?)?,
                 "save" => runtime::save(Settings::from_args(settings)?)?,
                 "restore" if settings.is_empty() => runtime::restore()?,

@@ -83,14 +83,23 @@ pub struct Observation {
     pub signal: Signal,
     pub remote: Option<RemoteOutput>,
     pub console_readable: bool,
+    pub empty_desktop: bool,
 }
 
 impl Observation {
+    pub fn headless() -> Self {
+        Self {
+            empty_desktop: true,
+            ..Signal::Off.into()
+        }
+    }
+
     pub fn unavailable() -> Self {
         Self {
             signal: Signal::Unknown,
             remote: None,
             console_readable: false,
+            empty_desktop: false,
         }
     }
 }
@@ -101,6 +110,7 @@ impl From<Signal> for Observation {
             signal,
             remote: None,
             console_readable: true,
+            empty_desktop: false,
         }
     }
 }
@@ -217,7 +227,9 @@ impl Controller {
             signal,
             remote,
             console_readable,
+            empty_desktop,
         } = sample.into();
+        let startup = self.settings.is_none();
         if self.settings != Some(settings) {
             *self = Self {
                 settings: Some(settings),
@@ -236,6 +248,10 @@ impl Controller {
             let (previous, since) = self.remote_since.unwrap_or((provider, now));
             let since = if previous == provider { since } else { now };
             self.remote_since = Some((provider, since));
+            if provider == RemoteOutput::Rdp && startup {
+                // An unattended machine can start the service from its first RDP login.
+                return Some(true);
+            }
             // RDP keeps its own session display. Other providers get time to start capturing.
             return (provider != RemoteOutput::Rdp
                 && now.saturating_duration_since(since) >= Duration::from_secs(2))
@@ -257,6 +273,10 @@ impl Controller {
                 self.pending = Some((true, now));
                 return Some(true);
             }
+        }
+        if empty_desktop || (startup && !console_readable) {
+            self.pending = Some((true, now));
+            return Some(true);
         }
         if settings.mode == Mode::Off {
             return Some(signal != Signal::On);
@@ -383,6 +403,7 @@ mod tests {
             signal: Signal::Off,
             remote: Some(RemoteOutput::Uu),
             console_readable: true,
+            empty_desktop: false,
         };
         let mut request = |sample, seconds| {
             controller.request(settings, sample, now + Duration::from_secs(seconds))
@@ -431,6 +452,7 @@ mod tests {
             signal: Signal::Off,
             remote: Some(RemoteOutput::Uu),
             console_readable: true,
+            empty_desktop: false,
         };
         assert_eq!(controller.request(settings, uu, now), None);
         assert!(controller.needs_fast_probe());
@@ -461,7 +483,31 @@ mod tests {
     }
 
     #[test]
-    fn rdp_holds_console_state_and_resumes_fallback_after_disconnect() {
+    fn headless_boot_and_loss_of_last_output_bypass_physical_delays() {
+        let settings = Settings {
+            mode: Mode::Auto,
+            enable_seconds: 60,
+            ..Settings::default()
+        };
+        let now = Instant::now();
+        let mut controller = Controller::default();
+        assert_eq!(
+            controller.request(settings, Observation::unavailable(), now),
+            Some(true)
+        );
+        assert_eq!(controller.request(settings, Signal::On, now), None);
+        assert_eq!(
+            controller.request(settings, Observation::headless(), now),
+            Some(true)
+        );
+        assert_eq!(
+            controller.request(Settings::default(), Observation::headless(), now),
+            None
+        );
+    }
+
+    #[test]
+    fn rdp_boot_prepares_fallback_once_and_resumes_after_disconnect() {
         let mut controller = Controller::default();
         let settings = Settings {
             mode: Mode::Auto,
@@ -471,9 +517,14 @@ mod tests {
             signal: Signal::Unknown,
             remote: Some(RemoteOutput::Rdp),
             console_readable: false,
+            empty_desktop: false,
         };
         let now = Instant::now();
-        assert_eq!(controller.request(settings, rdp, now), None);
+        assert_eq!(controller.request(settings, rdp, now), Some(true));
+        assert_eq!(
+            controller.request(settings, rdp, now + Duration::from_millis(500)),
+            None
+        );
         assert_eq!(
             controller.request(settings, Signal::Unknown, now + Duration::from_secs(3)),
             Some(true)
@@ -496,7 +547,9 @@ mod tests {
             signal: Signal::Off,
             remote: Some(RemoteOutput::Other),
             console_readable: true,
+            empty_desktop: false,
         };
+        assert_eq!(controller.request(settings, Signal::On, now), None);
         assert_eq!(controller.request(settings, rdp, now), None);
         assert_eq!(
             controller.request(
@@ -537,6 +590,7 @@ mod tests {
             remote: Some(RemoteOutput::Rdp),
             ..Observation::unavailable()
         };
+        assert_eq!(controller.request(settings, Signal::On, now), None);
         assert_eq!(controller.request(settings, rdp, now), None);
         assert_eq!(
             controller.request(

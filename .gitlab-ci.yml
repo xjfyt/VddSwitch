@@ -1,0 +1,32 @@
+windows-x64:
+  stage: build
+  tags:
+    - saas-windows-medium-amd64
+  timeout: 1h
+  before_script:
+    - |
+      if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
+        Invoke-WebRequest -UseBasicParsing -Uri https://win.rustup.rs/x86_64 -OutFile rustup-init.exe
+        .\rustup-init.exe -y --profile minimal --default-toolchain none
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"
+      }
+      $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+      $fxc = Get-ChildItem -LiteralPath $sdk -Directory |
+        Where-Object Name -Match '^\d+\.\d+\.\d+\.\d+$' |
+        Sort-Object { [version]$_.Name } -Descending |
+        ForEach-Object { Get-Item -LiteralPath (Join-Path $_.FullName 'x64\fxc.exe') -ErrorAction SilentlyContinue } |
+        Select-Object -First 1
+      if (-not $fxc) { throw 'Windows SDK x64 fxc.exe is missing.' }
+      $env:GPUI_FXC_PATH = $fxc.FullName
+  script:
+    - rustup show active-toolchain
+    - cargo fmt --check
+    - python scripts/check-docs.py
+    - cargo test --locked --no-default-features --lib
+    - cargo build --locked --release --bin VddSwitch
+    - python scripts/package-release.py target/release/VddSwitch.exe dist
+  artifacts:
+    name: VddSwitch-Windows-x64
+    paths:
+      - dist/

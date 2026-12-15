@@ -1,35 +1,29 @@
 # 安装和验证
 
 > **对应代码**
-> - `src/windows_app.rs` — 首次使用引导与驱动复检
+> - `src/windows_app.rs` — 一键安装入口
+> - `src/driver.rs` — 内置驱动安装
 > - `src/display.rs` — MttVDD 设备识别
 > - `src/runtime.rs` — 服务注册和卸载
 >
 > **维护提示** — 驱动前置条件、安装入口或验收顺序变化时更新
-> **最后验证** — 2026-12-03
+> **最后验证** — 2026-12-15
 
-建议先在可现场操作的 Windows 电脑上检查实体显示器的信号，再启用后台切换。
+## 一、首次使用
 
-## 一、准备驱动
+在被控电脑打开 [VddSwitch.exe](https://github.com/xjfyt/VddSwitch/releases)。Windows x64 正式版和 ARM64 预览版各自内置对应架构的驱动，安装可离线完成。
 
-在被控电脑上打开 `VddSwitch.exe`。缺少 MttVDD 时，主界面会显示首次使用步骤，驱动就绪后即可注册服务。
+1. 点击「一键安装并启用」，确认 Windows 管理员提示。
+2. 程序会复用已识别的 MttVDD，或安装内置驱动，然后注册并启动服务。首次安装默认选择「自动切换」，也可在安装前调整设置。
+3. 确认界面显示「服务运行中」。关闭窗口后，服务继续运行并随 Windows 启动。
 
-1. 在 Intel 或 AMD 的 Windows x64 电脑上，点击「打开官方下载」，下载 `VDD.Control.25.7.23.zip` 并解压整个压缩包。 [上游下载](https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/25.7.23#assets)
-2. 在解压后的文件夹里运行 `VDD Control.exe`，点击 `Install Driver`，确认 Windows 管理员提示。
-3. 回到 VddSwitch，点击「重新检测驱动」。如果仍显示驱动不可用，在 Windows 设备管理器的「显示适配器」中检查其状态。
+已有服务时，打开新版并点击「应用设置」更新服务程序。已停止的服务可以从界面启动。如果 Windows 要求重启，请重启后再次打开程序完成安装。
 
-Windows on ARM 请从同一发布页下载 `VirtualDisplayDriver-ARM64.Driver.Only.zip`，按设备管理器步骤安装。 [上游手动安装说明](https://github.com/VirtualDrivers/Virtual-Display-Driver/wiki/Installation#manual-installation)
+## 二、完全无显示器的电脑
 
-VddSwitch 会枚举当前显示适配器，并按 `Root\MttVDD` 或 `MttVDD` 硬件 ID 定位。多个匹配设备需要先明确目标，常规安装只需保留一个。
+可通过已经可用的 RDP 连接进入被控电脑安装。RDP 显示自己的桌面，实体屏状态需要在本机会话中读取。服务在无人登录或 RDP 首次启动时会请求开启备用屏。断开 RDP 后，Windows 交回本机桌面时再判断是否有其他可用画面。
 
-## 二、注册服务
-
-驱动就绪后继续在 VddSwitch 中操作。 [VddSwitch 下载](https://github.com/xjfyt/VddSwitch/releases)
-
-1. 查看「实体显示器」的状态，再用实际的电源键开关一次屏幕。
-2. 点击「注册并启动服务」，通过 Windows 管理员提示。
-3. 选择「自动切换」和合适的检测方式后，点击「应用设置」，核对「后台正在使用」。
-4. 关掉设置窗口，用实体屏和远程客户端分别验证。
+首次开机验证可先检查服务和虚拟屏状态，再用能捕获本机桌面的客户端连接。UU 等软件创建可用输出后，备用屏会让出。结束该输出后，在无实体屏的电脑上应恢复 MttVDD。远程连接功能由 Windows 或对应远程软件提供。
 
 ## 三、验收与恢复
 

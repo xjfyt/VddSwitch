@@ -6,6 +6,8 @@ pub const LICENSE: &str = include_str!("../LICENSE");
 #[cfg(windows)]
 pub mod display;
 #[cfg(windows)]
+mod driver;
+#[cfg(windows)]
 pub mod power;
 #[cfg(windows)]
 pub mod runtime;

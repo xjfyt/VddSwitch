@@ -39,10 +39,14 @@ pub struct Probe {
 
 impl Probe {
     pub fn observation(&self) -> Observation {
+        if self.monitors.is_empty() && self.remote.is_none() {
+            return Observation::headless();
+        }
         Observation {
             signal: self.signal,
             remote: self.remote,
             console_readable: true,
+            empty_desktop: false,
         }
     }
 }
@@ -57,6 +61,9 @@ fn active_paths() -> Result<Vec<DISPLAYCONFIG_PATH_INFO>> {
         let (mut paths, mut modes) = (0, 0);
         let code = unsafe { GetDisplayConfigBufferSizes(flags, &mut paths, &mut modes) };
         ensure!(code == 0, "GetDisplayConfigBufferSizes: {code}");
+        if paths == 0 {
+            return Ok(Vec::new());
+        }
         let mut path_list = vec![DISPLAYCONFIG_PATH_INFO::default(); paths as usize];
         let mut mode_list = vec![DISPLAYCONFIG_MODE_INFO::default(); modes as usize];
         let code = unsafe {
@@ -305,14 +312,18 @@ fn read_ddc(handle: HMONITOR, allow_no_reply: bool) -> (Signal, &'static str) {
     (signal, evidence)
 }
 
+pub fn is_remote_session() -> bool {
+    unsafe { GetSystemMetrics(SM_REMOTESESSION) != 0 }
+}
+
 pub fn probe(detection: Detection, lid_closed: Option<bool>) -> Result<Probe> {
     ensure!(
-        unsafe { GetSystemMetrics(SM_REMOTESESSION) } == 0,
-        "当前是 Windows 远程桌面会话，本机显示由后台服务检测。"
+        !is_remote_session(),
+        "当前是 Windows 远程桌面会话，请在本机控制台检测实体屏。"
     );
     let paths = active_paths()?;
     let adapters = desktop_adapters();
-    let handles = if detection == Detection::Connection {
+    let handles = if detection == Detection::Connection || paths.is_empty() {
         HashMap::new()
     } else {
         handles()?
@@ -339,10 +350,11 @@ pub fn probe(detection: Detection, lid_closed: Option<bool>) -> Result<Probe> {
             OutputKind::Own => continue,
             OutputKind::Remote(provider) => {
                 // Windows can leave a removed target on an active path for a short time.
-                if available && !identity.trim().is_empty() {
-                    if remote.is_none() || remote == Some(RemoteOutput::Other) {
-                        remote = Some(provider);
-                    }
+                if available
+                    && !identity.trim().is_empty()
+                    && (remote.is_none() || remote == Some(RemoteOutput::Other))
+                {
+                    remote = Some(provider);
                 }
                 continue;
             }
@@ -446,7 +458,7 @@ pub struct DriverMissing;
 
 impl std::fmt::Display for DriverMissing {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("未找到 MttVDD。请在主界面按步骤安装 Virtual Display Driver。")
+        formatter.write_str("未找到 MttVDD。请在主界面点击「一键安装并启用」。")
     }
 }
 

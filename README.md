@@ -5,18 +5,19 @@
 > - `.github/workflows/windows.yml` — Windows 构建和版本发布
 >
 > **维护提示** — 支持范围、上手步骤或构建产物变化时更新
-> **最后验证** — 2026-12-03
+> **最后验证** — 2026-12-15
 
 VddSwitch 在实体屏或远程软件提供可用画面时让出备用虚拟屏，画面消失后恢复备用屏。Windows 使用 MttVDD 和 GPUI 设置界面。macOS 和 Linux Sway 提供命令行预览与后台运行方式。
 
 ## 一、快速开始
 
-Windows 11 x64 是本项目的实机验证环境。首次使用需要安装 MttVDD 显示驱动。
+Windows x64 只需一个 `VddSwitch.exe`，虚拟显示驱动已内置。电脑可以完全不接显示器。
 
-1. 从 [GitHub Releases](https://github.com/xjfyt/VddSwitch/releases) 获取 `VddSwitch.exe`，在被控电脑上打开。
-2. 按界面的「首次使用」步骤安装上游签名驱动，回到 VddSwitch 并点击「重新检测驱动」。[详细安装步骤](docs/02-getting-started/01-install-and-verify.md)
-3. 用「仅观察」检查实体屏，再点击「注册并启动服务」并确认管理员提示。
-4. 切换到「自动切换」，点击「应用设置」，并核对「后台正在使用」。关闭界面后，服务会继续检测，重启后也会自动启动。
+1. 在被控电脑上打开 [VddSwitch.exe](https://github.com/xjfyt/VddSwitch/releases)，也可以在 RDP 会话内操作。
+2. 点击「一键安装并启用」，确认 Windows 管理员提示。程序自动安装或复用 MttVDD，注册后台服务并默认启用自动切换。
+3. 确认「服务运行中」后，即可关闭窗口。以后服务随 Windows 启动。
+
+已有旧版服务时，打开新版并点击「应用设置」升级。详见[安装和验证](docs/02-getting-started/01-install-and-verify.md)。
 
 ## 二、使用场景
 
@@ -36,4 +37,4 @@ Windows 11 x64 是本项目的实机验证环境。首次使用需要安装 MttV
 
 ## 四、开源协议与第三方资源
 
-VddSwitch 的原创代码和文档采用 [MIT 协议](LICENSE)。构建包包含项目协议、运行时依赖声明及随依赖发布的许可文件。MiWork 图标及品牌标识保留原权利。界面使用 [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui)，MttVDD 下载和许可由 [Virtual Display Driver 上游项目](https://github.com/VirtualDrivers/Virtual-Display-Driver)提供。
+VddSwitch 的原创代码和文档采用 [MIT 协议](LICENSE)。构建包包含项目协议、运行时依赖声明及随依赖发布的许可文件。MiWork 图标及品牌标识保留原权利。界面使用 [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui)，内置驱动来自 [Virtual Display Driver 25.7.23](https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/25.7.23)，随附[驱动 MIT 协议](packaging/mttvdd/LICENSE)。

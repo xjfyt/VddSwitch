@@ -88,6 +88,7 @@ fn observation(outputs: &[Output]) -> Observation {
         signal,
         remote: remote.then_some(RemoteOutput::Other),
         console_readable: true,
+        empty_desktop: false,
     }
 }
 

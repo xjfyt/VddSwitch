@@ -6,12 +6,7 @@ use gpui::{
     App, Application, Bounds, Context, Div, Render, SharedString, Stateful, TitlebarOptions,
     Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb, size,
 };
-use std::{
-    mem::size_of,
-    ops::RangeInclusive,
-    ptr::{null, null_mut},
-    time::Duration,
-};
+use std::{mem::size_of, ops::RangeInclusive, time::Duration};
 use vdd_switch::{
     config::{
         Detection, Mode, RemoteOutput, Settings, Signal, Status, install_dir, read_settings,
@@ -27,9 +22,9 @@ use windows_sys::Win32::{
     UI::{
         Shell::{
             SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
-            ShellExecuteExW, ShellExecuteW,
+            ShellExecuteExW,
         },
-        WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL},
+        WindowsAndMessaging::SW_HIDE,
     },
 };
 
@@ -41,9 +36,6 @@ const LABEL: u32 = 0xEBF1FA;
 const MUTED: u32 = 0xA7B6CB;
 const GREEN: u32 = 0x80E4B1;
 const AMBER: u32 = 0xFFD18B;
-const DRIVER_DOWNLOAD: &str =
-    "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/25.7.23#assets";
-const DRIVER_MANUAL: &str = "https://github.com/VirtualDrivers/Virtual-Display-Driver/wiki/Installation#manual-installation";
 
 fn elevate(action: &str, settings: Option<Settings>) -> Result<()> {
     let exe = std::env::current_exe()?;
@@ -101,6 +93,13 @@ fn snapshot(scan: Option<Detection>) -> Snapshot {
     }
 }
 
+fn initial_settings() -> Settings {
+    Settings {
+        mode: Mode::Auto,
+        ..Settings::default()
+    }
+}
+
 struct Dashboard {
     draft: Settings,
     persisted: Option<Settings>,
@@ -109,7 +108,6 @@ struct Dashboard {
     busy: bool,
     scanning: bool,
     message: Option<(bool, String)>,
-    failed_driver_link: Option<&'static str>,
     refresh_id: u64,
     last_snapshot_id: u64,
 }
@@ -119,7 +117,7 @@ impl Dashboard {
         let persisted = install_dir()
             .ok()
             .and_then(|path| read_settings(&path).ok());
-        let draft = persisted.unwrap_or_default();
+        let draft = persisted.unwrap_or_else(initial_settings);
         let executor = cx.background_executor().clone();
         cx.spawn(async move |this, cx| {
             let mut cycle = 0;
@@ -143,7 +141,6 @@ impl Dashboard {
             busy: false,
             scanning: false,
             message: None,
-            failed_driver_link: None,
             refresh_id: 0,
             last_snapshot_id: 0,
         };
@@ -175,8 +172,8 @@ impl Dashboard {
                     }
                 }
                 if !this.busy && id > this.last_snapshot_id {
-                    if this.draft == this.persisted.unwrap_or_default() {
-                        this.draft = next.saved.unwrap_or_default();
+                    if this.draft == this.persisted.unwrap_or_else(initial_settings) {
+                        this.draft = next.saved.unwrap_or_else(initial_settings);
                     }
                     this.persisted = next.saved;
                     this.snapshot = Some(next);
@@ -216,7 +213,7 @@ impl Dashboard {
                         (
                             true,
                             match action {
-                                "register" => "已注册并启动 Windows 服务。",
+                                "setup" => "虚拟显示驱动已就绪，后台服务已启动。",
                                 "save" => "已保存设置。",
                                 "start" => "已启动服务。",
                                 "stop" => "已停止服务。",
@@ -250,23 +247,6 @@ impl Dashboard {
 
     fn driver_status(&self) -> Option<&Result<bool>> {
         self.snapshot.as_ref().map(|data| &data.vdd)
-    }
-
-    fn open_driver_link(&mut self, url: &'static str, cx: &mut Context<Self>) {
-        let verb = wide("open");
-        let target = wide(url);
-        let result = unsafe {
-            ShellExecuteW(
-                null_mut(),
-                verb.as_ptr(),
-                target.as_ptr(),
-                null(),
-                null(),
-                SW_SHOWNORMAL,
-            )
-        };
-        self.failed_driver_link = (result as isize <= 32).then_some(url);
-        cx.notify();
     }
 
     fn toggle_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
@@ -441,7 +421,7 @@ impl Dashboard {
             return None;
         }
         let status = self.snapshot.as_ref()?.status.as_ref()?;
-        let interval = self.persisted.unwrap_or_default().poll_seconds;
+        let interval = self.persisted.unwrap_or_else(initial_settings).poll_seconds;
         (unix_time().saturating_sub(status.unix_time) <= interval + 12).then_some(status)
     }
 
@@ -455,14 +435,12 @@ impl Dashboard {
     ) -> Stateful<Div> {
         let enabled = !self.busy
             && match name {
-                "register" => {
-                    matches!(self.driver_status(), Some(Ok(_)))
-                        && self
-                            .snapshot
-                            .as_ref()
-                            .is_some_and(|data| matches!(data.service, Ok(None)))
-                }
-                "restore" | "close" => matches!(self.driver_status(), Some(Ok(_))),
+                "setup" => self
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|data| data.service.is_ok()),
+                "restore" => matches!(self.driver_status(), Some(Ok(_))),
+                "close" => self.running() && matches!(self.driver_status(), Some(Ok(true))),
                 _ => true,
             };
         let item = button(name, label, u32::from(primary && enabled), enabled);
@@ -473,47 +451,39 @@ impl Dashboard {
         }
     }
 
-    fn driver_help_card(&self, error: &anyhow::Error, cx: &mut Context<Self>) -> Div {
-        let missing = error.is::<DriverMissing>();
-        let mut content = card();
-        if missing {
-            content = content
-                .child(heading("首次使用 · 安装虚拟显示驱动"))
-                .child(small("1. 在被控电脑打开官方下载页。普通 Intel 或 AMD 电脑下载 VDD.Control.25.7.23.zip，并解压整个压缩包。"))
-                .child(small("2. 在解压目录运行 VDD Control.exe，点击 Install Driver（安装驱动），确认 Windows 管理员提示。"))
-                .child(small("3. 回到这里重新检测驱动，再点击「注册并启动服务」。"))
-                .child(small("Windows on ARM 请下载 VirtualDisplayDriver-ARM64.Driver.Only.zip，并按照手动安装说明操作。"));
-        } else {
-            content = content
+    fn setup_card(&self, cx: &mut Context<Self>) -> Div {
+        if let Some(Err(error)) = self.driver_status()
+            && !error.is::<DriverMissing>()
+        {
+            return card()
                 .child(heading("虚拟显示驱动需要检查"))
-                .child(small(format!("{error:#}")));
-        }
-        content
-            .child(
-                row()
-                    .flex_wrap()
-                    .child(
-                        button("driver-download", "打开官方下载", u32::from(missing), true)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_driver_link(DRIVER_DOWNLOAD, cx)
-                            })),
-                    )
-                    .child(button("driver-manual", "手动安装说明", 0, true).on_click(
-                        cx.listener(|this, _, _, cx| this.open_driver_link(DRIVER_MANUAL, cx)),
-                    ))
-                    .child(
-                        button("driver-refresh", "重新检测驱动", 0, !self.busy)
+                .child(small(format!("{error:#}")))
+                .child(
+                    row().child(
+                        button("driver-refresh", "重新检测", 0, !self.busy)
                             .on_click(cx.listener(|this, _, _, cx| this.refresh(false, cx))),
                     ),
-            )
-            .when_some(self.failed_driver_link, |panel, url| {
-                panel
-                    .child(indicator(
-                        "无法打开浏览器，请在浏览器中访问以下地址。",
-                        AMBER,
+                );
+        }
+        card()
+            .child(heading("启用虚拟屏"))
+            .child(small("确认管理员提示后，程序会安装内置的 MttVDD 驱动并启动服务。以后随 Windows 自动运行。"))
+            .child(small("已安装的驱动会直接复用。没有实体显示器时，也可通过远程桌面完成安装。"))
+            .child(
+                row()
+                    .child(self.command_button(
+                        "setup",
+                        if self.busy {
+                            "正在配置…"
+                        } else {
+                            "一键安装并启用"
+                        },
+                        true,
+                        true,
+                        cx,
                     ))
-                    .child(small(url))
-            })
+                    .child(small(format!("启动模式 · {}", mode_text(self.draft.mode)))),
+            )
     }
 
     fn counter(
@@ -590,7 +560,18 @@ impl Dashboard {
                     );
                 }
             }
-            Some(Ok(_)) => panel = panel.child(small("当前没有检测到活动的实体显示器。")),
+            Some(Ok(_)) => {
+                panel = panel.child(small(
+                    "当前无活动实体屏。自动切换会在没有远程输出时保持虚拟屏开启。",
+                ))
+            }
+            Some(Err(_)) if display::is_remote_session() => {
+                panel = panel
+                    .child(indicator("正在使用 Windows 远程桌面", GREEN))
+                    .child(small(
+                        "RDP 使用独立画面。会话交回本机后，后台会检查是否需要虚拟屏。",
+                    ));
+            }
             Some(Err(error)) => {
                 panel = panel
                     .child(indicator("本机显示状态暂不可读", AMBER))
@@ -666,7 +647,7 @@ impl Dashboard {
             }
             _ => "后台尚未配置".into(),
         };
-        let dirty = self.persisted.unwrap_or_default() != self.draft;
+        let dirty = self.persisted.unwrap_or_else(initial_settings) != self.draft;
         let pending = self.installed() && dirty;
         let awaiting = self.running() && !dirty && applied != self.persisted;
         card()
@@ -797,6 +778,10 @@ impl Render for Dashboard {
         } else {
             ("服务未注册", MUTED)
         };
+        let needs_setup = self
+            .snapshot
+            .as_ref()
+            .is_some_and(|data| matches!(data.service, Ok(None)) || data.vdd.is_err());
         let mut service_actions = row().flex_wrap();
         if self.installed() {
             let (action, label) = if self.running() {
@@ -807,100 +792,88 @@ impl Render for Dashboard {
             service_actions = service_actions
                 .child(self.command_button(action, label, false, false, cx))
                 .child(self.command_button("remove", "移除服务", false, false, cx));
-        } else {
-            service_actions = service_actions.child(self.command_button(
-                "register",
-                "注册并启动服务",
-                true,
-                true,
-                cx,
-            ));
         }
-        let page = column()
-            .gap_4()
-            .p_6()
-            .w_full()
-            .min_w(px(760.))
-            .child(
-                row()
-                    .justify_between()
-                    .child(
-                        column()
-                            .gap_1()
+        let page =
+            column()
+                .gap_4()
+                .p_6()
+                .w_full()
+                .min_w(px(760.))
+                .child(
+                    row()
+                        .justify_between()
+                        .child(
+                            column()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_size(px(28.))
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .child("虚拟屏切换"),
+                                )
+                                .child(small("VDD by MTT · Windows")),
+                        )
+                        .child(
+                            row()
+                                .flex_wrap()
+                                .gap_4()
+                                .child(indicator(vdd, vdd_color))
+                                .child(indicator(service, service_color)),
+                        ),
+                )
+                .when(needs_setup, |page| page.child(self.setup_card(cx)))
+                .when_some(self.message.as_ref(), |page, (ok, text)| {
+                    page.child(indicator(text.clone(), if *ok { GREEN } else { AMBER }))
+                })
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap_4()
+                        .child(
+                            column()
+                                .flex_1()
+                                .gap_3()
+                                .child(
+                                    card().child(heading("虚拟屏控制")).child(
+                                        row()
+                                            .flex_wrap()
+                                            .child(self.command_button(
+                                                "close",
+                                                "关闭虚拟屏",
+                                                false,
+                                                false,
+                                                cx,
+                                            ))
+                                            .child(self.command_button(
+                                                "restore",
+                                                "开启虚拟屏",
+                                                false,
+                                                false,
+                                                cx,
+                                            )),
+                                    ),
+                                )
+                                .child(self.monitor_card(cx)),
+                        )
+                        .child(self.settings_card(cx)),
+                )
+                .when(self.installed(), |page| {
+                    page.child(
+                        card()
                             .child(
-                                div()
-                                    .text_size(px(28.))
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .child("虚拟屏切换"),
+                                row()
+                                    .justify_between()
+                                    .child(column().gap_1().child(heading("后台服务")).child(
+                                        small("注册后随 Windows 启动，关闭界面后仍会运行。"),
+                                    ))
+                                    .child(service_actions),
                             )
-                            .child(small("VDD by MTT · Windows")),
+                            .when(self.busy, |panel| {
+                                panel.child(small("正在等待管理员操作完成…"))
+                            }),
                     )
-                    .child(
-                        row()
-                            .flex_wrap()
-                            .gap_4()
-                            .child(indicator(vdd, vdd_color))
-                            .child(indicator(service, service_color)),
-                    ),
-            )
-            .when_some(
-                self.driver_status()
-                    .and_then(|status| status.as_ref().err()),
-                |page, error| page.child(self.driver_help_card(error, cx)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap_4()
-                    .child(
-                        column()
-                            .flex_1()
-                            .gap_3()
-                            .child(
-                                card().child(heading("虚拟屏控制")).child(
-                                    row()
-                                        .flex_wrap()
-                                        .child(self.command_button(
-                                            "close",
-                                            "关闭虚拟屏",
-                                            false,
-                                            false,
-                                            cx,
-                                        ))
-                                        .child(self.command_button(
-                                            "restore",
-                                            "开启虚拟屏",
-                                            false,
-                                            false,
-                                            cx,
-                                        )),
-                                ),
-                            )
-                            .child(self.monitor_card(cx)),
-                    )
-                    .child(self.settings_card(cx)),
-            )
-            .child(
-                card()
-                    .child(
-                        row()
-                            .justify_between()
-                            .child(
-                                column()
-                                    .gap_1()
-                                    .child(heading("后台服务"))
-                                    .child(small("注册后随 Windows 启动，关闭界面后仍会运行。")),
-                            )
-                            .child(service_actions),
-                    )
-                    .when(self.busy, |panel| {
-                        panel.child(small("正在等待管理员操作完成…"))
-                    })
-                    .when_some(self.message.as_ref(), |panel, (ok, text)| {
-                        panel.child(indicator(text.clone(), if *ok { GREEN } else { AMBER }))
-                    }),
-            );
+                });
         div()
             .id("dashboard-scroll")
             .size_full()
