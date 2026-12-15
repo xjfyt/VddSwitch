@@ -1,6 +1,6 @@
 [package]
 name = "vdd-switch"
-version = "0.2.1"
+version = "0.1.1"
 rust-version = "1.96"
 description = "Keep one usable display with an automatic fallback."
 repository = "https://github.com/xjfyt/VddSwitch"

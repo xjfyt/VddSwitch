@@ -7,6 +7,5 @@
 
 ## 一、版本列表
 
-- [0.2.1](releases/RELEASE_NOTES_0.2.1.md) — 安装后复检驱动，恢复服务注册入口
-- [0.2.0](releases/RELEASE_NOTES_0.2.0.md) — 内置驱动、一键安装及无显示器启动
+- [0.1.1](releases/RELEASE_NOTES_0.1.1.md) — 内置驱动、一键安装、独立服务注册与无显示器启动
 - [0.1.0](releases/RELEASE_NOTES_0.1.0.md) — 首个公开版本
