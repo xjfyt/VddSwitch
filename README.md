@@ -11,17 +11,17 @@ VddSwitch 在实体屏或远程软件提供可用画面时让出备用虚拟屏�
 
 ## 一、快速开始
 
-Windows 11 x64 是本项目的实机验证环境。VddSwitch 需要一个已安装的 MttVDD 显示驱动。
+Windows 11 x64 是本项目的实机验证环境。首次使用需要安装 MttVDD 显示驱动。
 
-1. 从[上游 Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/25.7.23)安装签名的 x64 显示驱动，并确认 Windows 已识别它。
-2. 从 [GitHub Releases](https://github.com/xjfyt/VddSwitch/releases) 获取 `VddSwitch.exe`，双击打开。
-3. 先用「仅观察」检查实体屏，再点击「注册并启动服务」并确认管理员提示。
+1. 从 [GitHub Releases](https://github.com/xjfyt/VddSwitch/releases) 获取 `VddSwitch.exe`，在被控电脑上打开。
+2. 按界面的「首次使用」步骤安装上游签名驱动，回到 VddSwitch 并点击「重新检测驱动」。[详细安装步骤](docs/02-getting-started/01-install-and-verify.md)
+3. 用「仅观察」检查实体屏，再点击「注册并启动服务」并确认管理员提示。
 4. 切换到「自动切换」，点击「应用设置」，并核对「后台正在使用」。关闭界面后，服务会继续检测，重启后也会自动启动。
 
 ## 二、使用场景
 
 - **外接显示器**。支持 DDC/CI 电源状态和 Windows 显示连接检测。
-- **UU 远程和其他受支持的虚拟输出**。在替代画面实际进入 Windows 桌面后，让出 MttVDD。仅安装虚拟驱动不会触发切换。
+- **UU 远程和其他受支持的虚拟输出**。在替代输出进入 Windows 桌面并稳定至少 2 秒后，让出 MttVDD。替代输出消失且没有已确认的实体画面时，尽快恢复备用屏。
 - **RDP**。使用 RDP 会话自带的输出，等待会话交回本机后再检查是否需要 MttVDD。
 - **笔记本**。根据 Windows 合盖信号处理内置屏，继续检测外接屏。笔记本合盖尚待实机验证。
 

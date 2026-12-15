@@ -368,7 +368,7 @@ fn service_loop(receiver: mpsc::Receiver<()>) -> Result<()> {
         }
         status.owns_disable = owns_disable;
         let _ = atomic_write(&path, &status);
-        let poll = if controller.waiting_for_console() {
+        let poll = if controller.needs_fast_probe() {
             1
         } else {
             settings.poll_seconds
@@ -472,7 +472,7 @@ fn open_owned(manager: &ServiceManager, root: &Path, access: ServiceAccess) -> R
 }
 
 pub fn register(settings: Settings) -> Result<()> {
-    Vdd::locate()?;
+    Vdd::locate()?.enabled()?;
     let root = install_dir()?;
     let manager = manager(ServiceManagerAccess::CONNECT | ServiceManagerAccess::CREATE_SERVICE)?;
     ensure!(

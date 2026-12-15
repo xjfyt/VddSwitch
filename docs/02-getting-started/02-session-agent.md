@@ -25,7 +25,7 @@
 | `poll_seconds` | 轮询间隔，2–60 秒 |
 | `enable_seconds` | 自动模式下启用备用屏前的等待，0–60 秒 |
 | `disable_seconds` | 自动模式下关闭备用屏前的等待，2–120 秒 |
-| `remote_outputs` | 从 `status` 获取替代显示器的 `key`。这些输出实际可用时立即接管 |
+| `remote_outputs` | 从 `status` 获取替代显示器的 `key`。至少两次检测确认有可用输出且前后相隔至少 2 秒时接管 |
 | `sway_output` | Linux 专用。填入交给 VddSwitch 控制的 `HEADLESS-N` |
 
 远程接管依赖远程工具在同一图形会话中提供可用输出。合盖和实体屏关机只有在系统报告显示输出变化时才会触发。系统暂停期间后台程序也会暂停。

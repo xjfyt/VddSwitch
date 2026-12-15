@@ -196,15 +196,15 @@ impl Settings {
 
 #[derive(Default)]
 pub struct Controller {
-    since: Option<(bool, Instant)>,
+    pending: Option<(bool, Instant)>,
     settings: Option<Settings>,
-    last_remote: Option<RemoteOutput>,
-    handoff_started: Option<Instant>,
+    remote_since: Option<(RemoteOutput, Instant)>,
+    handoff_started: Option<(RemoteOutput, Instant)>,
 }
 
 impl Controller {
-    pub fn waiting_for_console(&self) -> bool {
-        self.last_remote == Some(RemoteOutput::Rdp) || self.handoff_started.is_some()
+    pub fn needs_fast_probe(&self) -> bool {
+        self.remote_since.is_some() || self.handoff_started.is_some()
     }
 
     pub fn request(
@@ -219,10 +219,10 @@ impl Controller {
             console_readable,
         } = sample.into();
         if self.settings != Some(settings) {
-            self.since = None;
-            self.last_remote = None;
-            self.handoff_started = None;
-            self.settings = Some(settings);
+            *self = Self {
+                settings: Some(settings),
+                ..Self::default()
+            };
         }
         match settings.mode {
             Mode::Observe => return None,
@@ -230,55 +230,52 @@ impl Controller {
             Mode::Off | Mode::Auto => {}
         }
         let remote = remote.filter(|_| settings.prefer_remote);
-        let previous_remote = std::mem::replace(&mut self.last_remote, remote);
-        if remote == Some(RemoteOutput::Rdp) {
-            // The RDP session has its own display. Keep the console's current fallback for handoff.
-            self.since = None;
+        if let Some(provider) = remote {
+            self.pending = None;
             self.handoff_started = None;
-            return None;
+            let (previous, since) = self.remote_since.unwrap_or((provider, now));
+            let since = if previous == provider { since } else { now };
+            self.remote_since = Some((provider, since));
+            // RDP keeps its own session display. Other providers get time to start capturing.
+            return (provider != RemoteOutput::Rdp
+                && now.saturating_duration_since(since) >= Duration::from_secs(2))
+            .then_some(false);
         }
-        if previous_remote == Some(RemoteOutput::Rdp) {
-            self.handoff_started = Some(now);
+        if let Some((provider, _)) = self.remote_since.take() {
+            self.handoff_started = Some((provider, now));
         }
-        if let Some(started) = self.handoff_started {
-            // The console can temporarily have no user token while the existing session is returning.
-            if remote.is_none()
-                && !console_readable
-                && now.saturating_duration_since(started) < Duration::from_secs(8)
+        if let Some((provider, started)) = self.handoff_started {
+            // Give a temporarily unreadable desktop time to return during topology changes.
+            let grace = if provider == RemoteOutput::Rdp { 8 } else { 2 };
+            if !console_readable
+                && now.saturating_duration_since(started) < Duration::from_secs(grace)
             {
                 return None;
             }
             self.handoff_started = None;
-            if remote.is_none() && signal != Signal::On {
-                self.since = Some((true, now));
+            if signal != Signal::On {
+                self.pending = Some((true, now));
                 return Some(true);
             }
-        }
-        if remote.is_some() {
-            self.since = None;
-            return Some(false);
         }
         if settings.mode == Mode::Off {
             return Some(signal != Signal::On);
         }
-        if previous_remote.is_some() && signal == Signal::Off {
-            self.since = Some((true, now));
-            return Some(true);
-        }
         let enable = signal != Signal::On;
-        let (_, since) = *self.since.get_or_insert((enable, now));
-        let since = if self.since.is_some_and(|(previous, _)| previous == enable) {
-            since
-        } else {
-            self.since = Some((enable, now));
-            now
+        let deadline = match self.pending {
+            Some((previous, deadline)) if previous == enable => deadline,
+            _ => {
+                let seconds = if enable {
+                    settings.enable_seconds
+                } else {
+                    settings.disable_seconds
+                };
+                let deadline = now + Duration::from_secs(seconds);
+                self.pending = Some((enable, deadline));
+                deadline
+            }
         };
-        let seconds = if enable {
-            settings.enable_seconds
-        } else {
-            settings.disable_seconds
-        };
-        (now.saturating_duration_since(since) >= Duration::from_secs(seconds)).then_some(enable)
+        (now >= deadline).then_some(enable)
     }
 }
 
@@ -387,11 +384,80 @@ mod tests {
             remote: Some(RemoteOutput::Uu),
             console_readable: true,
         };
-        assert_eq!(controller.request(settings, uu, now), Some(false));
+        let mut request = |sample, seconds| {
+            controller.request(settings, sample, now + Duration::from_secs(seconds))
+        };
+        assert_eq!(request(uu, 0), None);
+        assert_eq!(request(uu, 1), None);
+        assert_eq!(request(uu, 2), Some(false));
+        assert_eq!(request(Signal::Unknown.into(), 3), Some(true));
+        assert_eq!(request(Signal::Unknown.into(), 4), Some(true));
+    }
+
+    #[test]
+    fn remote_confirmation_restarts_when_output_changes_or_disappears() {
+        let mut controller = Controller::default();
+        let settings = Settings {
+            mode: Mode::Auto,
+            ..Settings::default()
+        };
+        let now = Instant::now();
+        let mut request = |remote, seconds| {
+            controller.request(
+                settings,
+                Observation {
+                    remote,
+                    ..Signal::On.into()
+                },
+                now + Duration::from_secs(seconds),
+            )
+        };
+        assert_eq!(request(Some(RemoteOutput::Uu), 0), None);
+        assert_eq!(request(None, 1), None);
+        assert_eq!(request(Some(RemoteOutput::Uu), 2), None);
+        assert_eq!(request(Some(RemoteOutput::Sunlogin), 4), None);
+        assert_eq!(request(Some(RemoteOutput::Sunlogin), 6), Some(false));
+    }
+
+    #[test]
+    fn unreadable_console_after_uu_gets_a_short_grace_period() {
+        let mut controller = Controller::default();
+        let settings = Settings {
+            mode: Mode::Auto,
+            ..Settings::default()
+        };
+        let now = Instant::now();
+        let uu = Observation {
+            signal: Signal::Off,
+            remote: Some(RemoteOutput::Uu),
+            console_readable: true,
+        };
+        assert_eq!(controller.request(settings, uu, now), None);
+        assert!(controller.needs_fast_probe());
         assert_eq!(
-            controller.request(settings, Signal::Off, now + Duration::from_secs(3)),
+            controller.request(settings, uu, now + Duration::from_secs(2)),
+            Some(false)
+        );
+        for seconds in [3, 4] {
+            assert_eq!(
+                controller.request(
+                    settings,
+                    Observation::unavailable(),
+                    now + Duration::from_secs(seconds)
+                ),
+                None
+            );
+            assert!(controller.needs_fast_probe());
+        }
+        assert_eq!(
+            controller.request(
+                settings,
+                Observation::unavailable(),
+                now + Duration::from_secs(5)
+            ),
             Some(true)
         );
+        assert!(!controller.needs_fast_probe());
     }
 
     #[test]
@@ -450,9 +516,13 @@ mod tests {
         );
         assert_eq!(
             controller.request(settings, uu, now + Duration::from_secs(3)),
+            None
+        );
+        assert_eq!(
+            controller.request(settings, uu, now + Duration::from_secs(5)),
             Some(false)
         );
-        assert!(!controller.waiting_for_console());
+        assert!(controller.needs_fast_probe());
     }
 
     #[test]
@@ -476,7 +546,7 @@ mod tests {
             ),
             None
         );
-        assert!(controller.waiting_for_console());
+        assert!(controller.needs_fast_probe());
         assert_eq!(
             controller.request(
                 settings,
@@ -493,7 +563,7 @@ mod tests {
             ),
             Some(true)
         );
-        assert!(!controller.waiting_for_console());
+        assert!(!controller.needs_fast_probe());
     }
 
     #[test]

@@ -10,8 +10,8 @@ use windows_sys::Win32::{
     Devices::{DeviceAndDriverInstallation::*, Display::*},
     Foundation::{ERROR_INSUFFICIENT_BUFFER, LUID, RECT},
     Graphics::Gdi::{
-        DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISPLAY_DEVICEW, EnumDisplayDevicesW,
-        EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW,
+        DISPLAY_DEVICEW, EnumDisplayDevicesW, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR,
+        MONITORINFOEXW,
     },
     System::Registry::REG_MULTI_SZ,
     UI::WindowsAndMessaging::{GetSystemMetrics, SM_REMOTESESSION},
@@ -141,7 +141,6 @@ fn adapter_name(adapter: LUID) -> String {
 
 struct Adapter {
     identity: String,
-    attached: bool,
     own: bool,
 }
 
@@ -160,7 +159,6 @@ fn desktop_adapters() -> HashMap<String, Adapter> {
             text(&device.DeviceName),
             Adapter {
                 identity: format!("{name} {}", text(&device.DeviceID)),
-                attached: device.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP != 0,
                 own: name.eq_ignore_ascii_case("Virtual Display Driver"),
             },
         );
@@ -310,7 +308,7 @@ fn read_ddc(handle: HMONITOR, allow_no_reply: bool) -> (Signal, &'static str) {
 pub fn probe(detection: Detection, lid_closed: Option<bool>) -> Result<Probe> {
     ensure!(
         unsafe { GetSystemMetrics(SM_REMOTESESSION) } == 0,
-        "The session is remote"
+        "当前是 Windows 远程桌面会话，本机显示由后台服务检测。"
     );
     let paths = active_paths()?;
     let adapters = desktop_adapters();
@@ -340,9 +338,8 @@ pub fn probe(detection: Detection, lid_closed: Option<bool>) -> Result<Probe> {
         match kind {
             OutputKind::Own => continue,
             OutputKind::Remote(provider) => {
-                if !identity.trim().is_empty()
-                    && (available || adapter.is_some_and(|value| value.attached))
-                {
+                // Windows can leave a removed target on an active path for a short time.
+                if available && !identity.trim().is_empty() {
                     if remote.is_none() || remote == Some(RemoteOutput::Other) {
                         remote = Some(provider);
                     }
@@ -444,6 +441,17 @@ pub struct Vdd {
     pub instance_id: String,
 }
 
+#[derive(Debug)]
+pub struct DriverMissing;
+
+impl std::fmt::Display for DriverMissing {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("未找到 MttVDD。请在主界面按步骤安装 Virtual Display Driver。")
+    }
+}
+
+impl std::error::Error for DriverMissing {}
+
 fn is_mtt_hardware(ids: &[u16]) -> bool {
     ids.split(|&c| c == 0)
         .take_while(|id| !id.is_empty())
@@ -542,10 +550,9 @@ impl Vdd {
         if candidates.len() == 1 {
             return Ok(candidates.pop().unwrap());
         }
-        ensure!(
-            !candidates.is_empty(),
-            "未找到 MttVDD。请先安装 Virtual Display Driver"
-        );
+        if candidates.is_empty() {
+            return Err(DriverMissing.into());
+        }
         let program_files = install_dir()?;
         let receipt = program_files
             .parent()
@@ -565,14 +572,14 @@ impl Vdd {
         let code = unsafe { CM_Get_DevNode_Status(&mut flags, &mut problem, self.node, 0) };
         ensure!(
             code == CR_SUCCESS,
-            "Read VDD state: Configuration Manager 0x{code:X}"
+            "读取虚拟屏状态失败（Configuration Manager 0x{code:X}）"
         );
         if problem == CM_PROB_DISABLED {
             return Ok(false);
         }
         ensure!(
             flags & DN_STARTED != 0 && flags & DN_HAS_PROBLEM == 0,
-            "VDD did not start (problem {problem})"
+            "MttVDD 未正常启动（设备问题代码 {problem}）。请在设备管理器中检查驱动。"
         );
         Ok(true)
     }

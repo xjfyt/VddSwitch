@@ -6,13 +6,18 @@ use gpui::{
     App, Application, Bounds, Context, Div, Render, SharedString, Stateful, TitlebarOptions,
     Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb, size,
 };
-use std::{mem::size_of, ops::RangeInclusive, time::Duration};
+use std::{
+    mem::size_of,
+    ops::RangeInclusive,
+    ptr::{null, null_mut},
+    time::Duration,
+};
 use vdd_switch::{
     config::{
         Detection, Mode, RemoteOutput, Settings, Signal, Status, install_dir, read_settings,
         read_status, unix_time,
     },
-    display::{self, Probe, Vdd},
+    display::{self, DriverMissing, Probe, Vdd},
     runtime, wide,
 };
 use windows_service::service::ServiceState;
@@ -22,9 +27,9 @@ use windows_sys::Win32::{
     UI::{
         Shell::{
             SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
-            ShellExecuteExW,
+            ShellExecuteExW, ShellExecuteW,
         },
-        WindowsAndMessaging::SW_HIDE,
+        WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL},
     },
 };
 
@@ -36,6 +41,9 @@ const LABEL: u32 = 0xEBF1FA;
 const MUTED: u32 = 0xA7B6CB;
 const GREEN: u32 = 0x80E4B1;
 const AMBER: u32 = 0xFFD18B;
+const DRIVER_DOWNLOAD: &str =
+    "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/25.7.23#assets";
+const DRIVER_MANUAL: &str = "https://github.com/VirtualDrivers/Virtual-Display-Driver/wiki/Installation#manual-installation";
 
 fn elevate(action: &str, settings: Option<Settings>) -> Result<()> {
     let exe = std::env::current_exe()?;
@@ -101,6 +109,7 @@ struct Dashboard {
     busy: bool,
     scanning: bool,
     message: Option<(bool, String)>,
+    failed_driver_link: Option<&'static str>,
     refresh_id: u64,
     last_snapshot_id: u64,
 }
@@ -134,6 +143,7 @@ impl Dashboard {
             busy: false,
             scanning: false,
             message: None,
+            failed_driver_link: None,
             refresh_id: 0,
             last_snapshot_id: 0,
         };
@@ -236,6 +246,27 @@ impl Dashboard {
         self.snapshot
             .as_ref()
             .is_some_and(|data| matches!(data.service, Ok(Some(ServiceState::Running))))
+    }
+
+    fn driver_status(&self) -> Option<&Result<bool>> {
+        self.snapshot.as_ref().map(|data| &data.vdd)
+    }
+
+    fn open_driver_link(&mut self, url: &'static str, cx: &mut Context<Self>) {
+        let verb = wide("open");
+        let target = wide(url);
+        let result = unsafe {
+            ShellExecuteW(
+                null_mut(),
+                verb.as_ptr(),
+                target.as_ptr(),
+                null(),
+                null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        self.failed_driver_link = (result as isize <= 32).then_some(url);
+        cx.notify();
     }
 
     fn toggle_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
@@ -422,12 +453,67 @@ impl Dashboard {
         with_settings: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let item = button(name, label, u32::from(primary), !self.busy);
-        if self.busy {
+        let enabled = !self.busy
+            && match name {
+                "register" => {
+                    matches!(self.driver_status(), Some(Ok(_)))
+                        && self
+                            .snapshot
+                            .as_ref()
+                            .is_some_and(|data| matches!(data.service, Ok(None)))
+                }
+                "restore" | "close" => matches!(self.driver_status(), Some(Ok(_))),
+                _ => true,
+            };
+        let item = button(name, label, u32::from(primary && enabled), enabled);
+        if !enabled {
             item
         } else {
             item.on_click(cx.listener(move |this, _, _, cx| this.command(name, with_settings, cx)))
         }
+    }
+
+    fn driver_help_card(&self, error: &anyhow::Error, cx: &mut Context<Self>) -> Div {
+        let missing = error.is::<DriverMissing>();
+        let mut content = card();
+        if missing {
+            content = content
+                .child(heading("首次使用 · 安装虚拟显示驱动"))
+                .child(small("1. 在被控电脑打开官方下载页。普通 Intel 或 AMD 电脑下载 VDD.Control.25.7.23.zip，并解压整个压缩包。"))
+                .child(small("2. 在解压目录运行 VDD Control.exe，点击 Install Driver（安装驱动），确认 Windows 管理员提示。"))
+                .child(small("3. 回到这里重新检测驱动，再点击「注册并启动服务」。"))
+                .child(small("Windows on ARM 请下载 VirtualDisplayDriver-ARM64.Driver.Only.zip，并按照手动安装说明操作。"));
+        } else {
+            content = content
+                .child(heading("虚拟显示驱动需要检查"))
+                .child(small(format!("{error:#}")));
+        }
+        content
+            .child(
+                row()
+                    .flex_wrap()
+                    .child(
+                        button("driver-download", "打开官方下载", u32::from(missing), true)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_driver_link(DRIVER_DOWNLOAD, cx)
+                            })),
+                    )
+                    .child(button("driver-manual", "手动安装说明", 0, true).on_click(
+                        cx.listener(|this, _, _, cx| this.open_driver_link(DRIVER_MANUAL, cx)),
+                    ))
+                    .child(
+                        button("driver-refresh", "重新检测驱动", 0, !self.busy)
+                            .on_click(cx.listener(|this, _, _, cx| this.refresh(false, cx))),
+                    ),
+            )
+            .when_some(self.failed_driver_link, |panel, url| {
+                panel
+                    .child(indicator(
+                        "无法打开浏览器，请在浏览器中访问以下地址。",
+                        AMBER,
+                    ))
+                    .child(small(url))
+            })
     }
 
     fn counter(
@@ -525,10 +611,8 @@ impl Dashboard {
                     .is_some_and(|settings| settings.prefer_remote);
                 let detail = if provider == RemoteOutput::Rdp && prioritized {
                     "RDP 会话使用自己的显示器"
-                } else if prioritized {
-                    "远程画面已就绪"
                 } else {
-                    "检测到远程画面"
+                    "检测到远程显示输出"
                 };
                 panel = panel.child(indicator(
                     format!("{detail} · {}", remote_text(provider)),
@@ -620,6 +704,10 @@ impl Dashboard {
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_remote(cx))),
                     ),
             )
+            .when(
+                self.draft.prefer_remote && self.draft.mode == Mode::Auto,
+                |panel| panel.child(small("远程输出稳定至少 2 秒后，后台才停用备用虚拟屏。")),
+            )
             .child(
                 column()
                     .gap_2()
@@ -689,9 +777,10 @@ impl Dashboard {
 
 impl Render for Dashboard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (vdd, vdd_color) = match self.snapshot.as_ref().map(|snapshot| &snapshot.vdd) {
+        let (vdd, vdd_color) = match self.driver_status() {
             Some(Ok(true)) => ("虚拟屏已启用", GREEN),
             Some(Ok(false)) => ("虚拟屏已停用", MUTED),
+            Some(Err(error)) if error.is::<DriverMissing>() => ("尚未安装虚拟显示驱动", AMBER),
             Some(Err(_)) => ("无法读取虚拟屏", AMBER),
             None => ("读取虚拟屏中", MUTED),
         };
@@ -730,6 +819,7 @@ impl Render for Dashboard {
         let page = column()
             .gap_4()
             .p_6()
+            .w_full()
             .min_w(px(760.))
             .child(
                 row()
@@ -747,10 +837,16 @@ impl Render for Dashboard {
                     )
                     .child(
                         row()
+                            .flex_wrap()
                             .gap_4()
                             .child(indicator(vdd, vdd_color))
                             .child(indicator(service, service_color)),
                     ),
+            )
+            .when_some(
+                self.driver_status()
+                    .and_then(|status| status.as_ref().err()),
+                |page, error| page.child(self.driver_help_card(error, cx)),
             )
             .child(
                 div()
