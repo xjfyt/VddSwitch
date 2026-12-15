@@ -464,6 +464,17 @@ impl std::fmt::Display for DriverMissing {
 
 impl std::error::Error for DriverMissing {}
 
+#[derive(Debug)]
+pub struct DriverRestart;
+
+impl std::fmt::Display for DriverRestart {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Windows 需要重启才能启用 MttVDD（设备代码 14）。")
+    }
+}
+
+impl std::error::Error for DriverRestart {}
+
 fn is_mtt_hardware(ids: &[u16]) -> bool {
     ids.split(|&c| c == 0)
         .take_while(|id| !id.is_empty())
@@ -586,6 +597,9 @@ impl Vdd {
             code == CR_SUCCESS,
             "读取虚拟屏状态失败（Configuration Manager 0x{code:X}）"
         );
+        if problem == CM_PROB_NEED_RESTART {
+            return Err(DriverRestart.into());
+        }
         if problem == CM_PROB_DISABLED {
             return Ok(false);
         }
@@ -597,7 +611,7 @@ impl Vdd {
     }
 
     pub fn set(&self, enabled: bool) -> Result<()> {
-        if self.enabled().ok() == Some(enabled) {
+        if self.enabled()? == enabled {
             return Ok(());
         }
         let code = unsafe {

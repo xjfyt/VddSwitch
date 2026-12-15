@@ -14,7 +14,7 @@ VddSwitch 在实体屏或远程软件提供可用画面时让出备用虚拟屏�
 Windows x64 只需一个 `VddSwitch.exe`，虚拟显示驱动已内置。电脑可以完全不接显示器。
 
 1. 在被控电脑上打开 [VddSwitch.exe](https://github.com/xjfyt/VddSwitch/releases)，也可以在 RDP 会话内操作。
-2. 点击「一键安装并启用」，确认 Windows 管理员提示。程序自动安装或复用 MttVDD，注册后台服务并默认启用自动切换。
+2. 点击「一键安装并启用」，确认 Windows 管理员提示。程序自动安装 MttVDD 并注册服务，默认启用自动切换。已装驱动时，直接在「后台服务」点击「注册并启动服务」。
 3. 确认「服务运行中」后，即可关闭窗口。以后服务随 Windows 启动。
 
 已有旧版服务时，打开新版并点击「应用设置」升级。详见[安装和验证](docs/02-getting-started/01-install-and-verify.md)。

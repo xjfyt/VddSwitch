@@ -24,4 +24,6 @@
 
 ## 三、本机配置
 
-服务配置、驱动安装文件与最近状态保存在 `%ProgramFiles%\VddSwitch`。安装时使用 Windows SetupAPI 注册根设备，绑定内置 INF，绑定失败时尝试移除刚创建的设备。内置驱动读取 `C:\VirtualDisplayDriver\vdd_settings.xml`，首次安装仅在缺少配置时写入单屏默认值。移除服务会保留驱动与配置。
+服务配置、驱动安装文件与最近状态保存在 `%ProgramFiles%\VddSwitch`。内置驱动读取 `C:\VirtualDisplayDriver\vdd_settings.xml`，首次安装仅在缺少配置时写入单屏默认值。移除服务会保留驱动与配置。
+
+安装时先将内置驱动包预装到 Windows 驱动程序存储，再注册根设备并为新设备选择匹配的驱动。绑定失败时尝试移除刚创建的设备。安装成功后最多复检 15 秒。Windows 请求重启时继续配置服务，管理员进程通过退出码 3010 通知界面。设备代码 14 表示驱动等待重启，此时仍可单独注册服务。 [Windows 驱动预安装](https://learn.microsoft.com/en-us/windows/win32/api/newdev/nf-newdev-diinstalldriverw) · [设备代码 14](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/cm-prob-need-restart)

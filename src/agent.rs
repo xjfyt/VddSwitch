@@ -4,6 +4,7 @@ use vdd_switch::{
     display, runtime,
 };
 use windows_sys::Win32::{
+    Foundation::ERROR_SUCCESS_REBOOT_REQUIRED,
     System::Console::{ATTACH_PARENT_PROCESS, AttachConsole},
     UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW},
 };
@@ -14,7 +15,7 @@ fn service_main(_: Vec<std::ffi::OsString>) {
     let _ = runtime::run_service();
 }
 
-fn run(args: Vec<String>) -> Result<()> {
+fn run(args: Vec<String>) -> Result<i32> {
     match args.as_slice() {
         [command] if command == "--service" => {
             windows_service::service_dispatcher::start(SERVICE, ffi_service_main)?;
@@ -57,7 +58,11 @@ fn run(args: Vec<String>) -> Result<()> {
         }
         [flag, command, settings @ ..] if flag == "--admin" || flag == "--admin-ui" => {
             match command.as_str() {
-                "setup" => runtime::setup(Settings::from_args(settings)?)?,
+                "setup" => {
+                    if runtime::setup(Settings::from_args(settings)?)? {
+                        return Ok(ERROR_SUCCESS_REBOOT_REQUIRED as i32);
+                    }
+                }
                 "register" => runtime::register(Settings::from_args(settings)?)?,
                 "save" => runtime::save(Settings::from_args(settings)?)?,
                 "restore" if settings.is_empty() => runtime::restore()?,
@@ -70,7 +75,7 @@ fn run(args: Vec<String>) -> Result<()> {
         }
         _ => bail!("Open VddSwitch.exe or run --probe ddc"),
     }
-    Ok(())
+    Ok(0)
 }
 
 pub fn command_line() -> Option<i32> {
@@ -83,7 +88,7 @@ pub fn command_line() -> Option<i32> {
         }
     }
     Some(match run(args) {
-        Ok(()) => 0,
+        Ok(code) => code,
         Err(error) => {
             if report_in_window {
                 let title = vdd_switch::wide("虚拟屏切换");

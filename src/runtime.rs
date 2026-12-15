@@ -42,7 +42,7 @@ use crate::{
         Settings, Signal, Status, atomic_write, atomic_write_bytes, install_dir, read_settings,
         read_status, unix_time,
     },
-    display::Vdd,
+    display::{DriverRestart, Vdd},
     power::LidNotification,
     wide,
 };
@@ -490,9 +490,7 @@ fn prepare_install_dir() -> Result<std::path::PathBuf> {
     Ok(root)
 }
 
-pub fn setup(settings: Settings) -> Result<()> {
-    let settings = settings.validate()?;
-    let root = prepare_install_dir()?;
+fn lock_setup(root: &Path) -> Result<fs::File> {
     let lock = fs::File::options()
         .create(true)
         .truncate(false)
@@ -500,6 +498,14 @@ pub fn setup(settings: Settings) -> Result<()> {
         .open(root.join("setup.lock"))?;
     lock.try_lock()
         .context("已有安装任务正在运行，请稍后重试")?;
+    Ok(lock)
+}
+
+/// Returns whether Windows requested a restart after service setup succeeded.
+pub fn setup(settings: Settings) -> Result<bool> {
+    let settings = settings.validate()?;
+    let root = prepare_install_dir()?;
+    let _lock = lock_setup(&root)?;
     let installed = service_state()?.is_some();
     if installed {
         open_owned(
@@ -508,29 +514,40 @@ pub fn setup(settings: Settings) -> Result<()> {
             ServiceAccess::QUERY_STATUS,
         )?;
     }
-    crate::driver::ensure_installed(&root)?;
+    let restart_requested = crate::driver::ensure_installed(&root)?;
     if installed {
         save(settings)?;
         change_service("start")?;
+        let service = open_owned(
+            &manager(ServiceManagerAccess::CONNECT)?,
+            &root,
+            ServiceAccess::QUERY_STATUS,
+        )?;
+        wait_for_state(&service, ServiceState::Running)?;
     } else {
-        register(settings)?;
+        create_service(&root, settings)?;
     }
-    let service = open_owned(
-        &manager(ServiceManagerAccess::CONNECT)?,
-        &root,
-        ServiceAccess::QUERY_STATUS,
-    )?;
-    wait_for_state(&service, ServiceState::Running)
+    Ok(restart_requested)
 }
 
 pub fn register(settings: Settings) -> Result<()> {
-    Vdd::locate()?.enabled()?;
+    let settings = settings.validate()?;
+    if let Err(error) = Vdd::locate()?.enabled()
+        && !error.is::<DriverRestart>()
+    {
+        return Err(error);
+    }
+    let root = prepare_install_dir()?;
+    let _lock = lock_setup(&root)?;
+    create_service(&root, settings)
+}
+
+fn create_service(root: &Path, settings: Settings) -> Result<()> {
     let manager = manager(ServiceManagerAccess::CONNECT | ServiceManagerAccess::CREATE_SERVICE)?;
     ensure!(
         service_state()?.is_none(),
         "The service is already installed"
     );
-    let root = prepare_install_dir()?;
     let source = std::env::current_exe()?;
     let executable = root.join(AGENT);
     if source != executable {
@@ -552,7 +569,10 @@ pub fn register(settings: Settings) -> Result<()> {
     };
     let service = manager.create_service(
         &info,
-        ServiceAccess::START | ServiceAccess::CHANGE_CONFIG | ServiceAccess::DELETE,
+        ServiceAccess::START
+            | ServiceAccess::CHANGE_CONFIG
+            | ServiceAccess::DELETE
+            | ServiceAccess::QUERY_STATUS,
     )?;
     let start = || -> Result<()> {
         service.set_description(
@@ -575,7 +595,7 @@ pub fn register(settings: Settings) -> Result<()> {
         let _ = service.delete();
         return Err(error);
     }
-    Ok(())
+    wait_for_state(&service, ServiceState::Running)
 }
 
 pub fn save(settings: Settings) -> Result<()> {

@@ -17,7 +17,7 @@ use windows_sys::Win32::{
 };
 
 use crate::{
-    display::{DriverMissing, Vdd},
+    display::{DriverMissing, DriverRestart, Vdd},
     runtime::check_plain,
     wide,
 };
@@ -89,7 +89,13 @@ impl Drop for DeviceList {
     }
 }
 
-fn register_device(inf: &Path) -> Result<()> {
+fn register_device(inf: &Path) -> Result<bool> {
+    // Stage before creating the root device so Windows can bind it on first start.
+    let mut stage_reboot = 0;
+    check(
+        unsafe { DiInstallDriverW(null_mut(), wide(inf).as_ptr(), 0, &mut stage_reboot) },
+        "Windows 未能预安装内置 MttVDD 驱动",
+    )?;
     let class = GUID_DEVCLASS_DISPLAY;
     let handle = unsafe { SetupDiCreateDeviceInfoList(&class, null_mut()) };
     check((handle != -1).into(), "创建显示设备列表失败")?;
@@ -101,7 +107,6 @@ fn register_device(inf: &Path) -> Result<()> {
     let name = wide("MttVDD");
     // SPDRP_HARDWAREID is REG_MULTI_SZ, with a second terminating NUL.
     let hardware = wide("Root\\MttVDD\0");
-    let path = wide(inf);
     let mut reboot = 0;
     unsafe {
         check(
@@ -130,15 +135,8 @@ fn register_device(inf: &Path) -> Result<()> {
             SetupDiCallClassInstaller(DIF_REGISTERDEVICE, list.0, &data),
             "注册 MttVDD 失败",
         )?;
-        // Let Windows show its publisher confirmation when the driver needs one.
-        if UpdateDriverForPlugAndPlayDevicesW(
-            null_mut(),
-            hardware.as_ptr(),
-            path.as_ptr(),
-            0,
-            &mut reboot,
-        ) == 0
-        {
+        // Only bind the newly registered node, using the best matching staged driver.
+        if DiInstallDevice(null_mut(), list.0, &data, null(), 0, &mut reboot) == 0 {
             let error = io::Error::last_os_error();
             if SetupDiCallClassInstaller(DIF_REMOVE, list.0, &data) == 0 {
                 let cleanup = io::Error::last_os_error();
@@ -147,16 +145,22 @@ fn register_device(inf: &Path) -> Result<()> {
             return Err(error).context("Windows 未能安装内置 MttVDD 驱动");
         }
     }
-    ensure!(
-        reboot == 0,
-        "Windows 要求重启以完成驱动安装。重启后请再次点击一键安装。"
-    );
-    Ok(())
+    Ok(stage_reboot != 0 || reboot != 0)
 }
 
-pub(crate) fn ensure_installed(root: &Path) -> Result<()> {
+// Windows can request a restart even when the display device is already usable.
+fn installation_result(state: Result<bool>, restart_requested: bool) -> Result<bool> {
+    match state {
+        Ok(_) => Ok(restart_requested),
+        Err(error) if error.is::<DriverRestart>() => Ok(true),
+        Err(error) if restart_requested && error.is::<DriverMissing>() => Ok(true),
+        Err(error) => Err(error),
+    }
+}
+
+pub(crate) fn ensure_installed(root: &Path) -> Result<bool> {
     match Vdd::locate() {
-        Ok(device) => return device.enabled().map(|_| ()),
+        Ok(device) => return installation_result(device.enabled(), false),
         Err(error) if error.is::<DriverMissing>() => {}
         Err(error) => return Err(error),
     }
@@ -172,13 +176,13 @@ pub(crate) fn ensure_installed(root: &Path) -> Result<()> {
     );
     let staging = root.join("driver");
     prepare_files(&staging, Path::new(r"C:\VirtualDisplayDriver"))?;
-    register_device(&staging.join("MttVDD.inf"))?;
+    let restart_requested = register_device(&staging.join("MttVDD.inf"))?;
 
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         let result = Vdd::locate().and_then(|device| device.enabled());
         if result.is_ok() || Instant::now() >= deadline {
-            return result.map(|_| ()).context("等待虚拟显示驱动就绪");
+            return installation_result(result, restart_requested).context("等待虚拟显示驱动就绪");
         }
         sleep(Duration::from_millis(250));
     }
@@ -187,6 +191,17 @@ pub(crate) fn ensure_installed(root: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restart_requests_allow_service_setup_without_masking_driver_errors() {
+        assert!(!installation_result(Ok(true), false).unwrap());
+        assert!(!installation_result(Ok(false), false).unwrap());
+        assert!(installation_result(Ok(true), true).unwrap());
+        assert!(installation_result(Err(DriverRestart.into()), false).unwrap());
+        assert!(installation_result(Err(DriverMissing.into()), true).unwrap());
+        assert!(installation_result(Err(DriverMissing.into()), false).is_err());
+        assert!(installation_result(Err(anyhow::anyhow!("ambiguous")), true).is_err());
+    }
 
     #[test]
     fn offline_payload_has_the_native_display_driver_and_preserves_settings() {
